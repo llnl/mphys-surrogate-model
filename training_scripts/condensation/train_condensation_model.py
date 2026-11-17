@@ -12,8 +12,9 @@ sys.path.append(project_root)
 
 import numpy as np
 import torch
+import matplotlib.pyplot as plt
 
-from src import model_factory, recon_condensation_losses, save_utils, training_utils
+from src import model_factory, plotting, recon_condensation_losses, save_utils, training_utils
 
 # Parameters - configure these for your desired model
 params = {
@@ -35,7 +36,7 @@ params = {
     # Data
     # Training
     "random_seed": 1,
-    "num_epochs": 10,
+    "num_epochs": 50,
     "batch_size": 500,
     "learning_rate": 1e-3,
     "wd": 1e-3,
@@ -174,9 +175,66 @@ if __name__ == "__main__":
         print(f"Loss plot saved to: {output_dir}/losses.png")
 
         if params.get("plot", True):
-            print(
-                "Combined-data plotting is limited to training losses for now; "
-                "additional condensation plots have not yet been updated."
+            print("\nGenerating condensation analysis plots...")
+            val_arrays = val_loader.dataset.arrays
+            rng = np.random.default_rng(params["random_seed"])
+            n_samples = min(5, len(val_arrays["M"]))
+            sample_ids = np.sort(
+                rng.choice(len(val_arrays["M"]), n_samples, replace=False)
             )
+
+            def save_figure(fig, filename):
+                fig.savefig(output_dir / filename, dpi=150, bbox_inches="tight")
+                if params.get("show_plots", False):
+                    fig.show()
+                plt.close(fig)
+
+            print("  - Plotting reconstructions...")
+            save_figure(
+                plotting.plot_condensation_reconstructions(
+                    best_model, sample_ids, val_arrays, metadata
+                ),
+                "reconstructions.png",
+            )
+
+            if params["encoder_type"] == "nwi":
+                print("  - Plotting NWI weights...")
+                save_figure(
+                    plotting.plot_nnwi_weights(best_model, metadata["rbin_median"]),
+                    "weights.png",
+                )
+
+            if params["cond_loss_type"] != "none":
+                common = {
+                    "form": params.get("cond_target", "eulerian"),
+                    "scheme": params.get("cond_theory_scheme", "central"),
+                }
+                print("  - Plotting ERF condensation projections...")
+                save_figure(
+                    plotting.plot_condensation_projections(
+                        best_model, sample_ids, val_arrays, metadata, target="erf", **common
+                    ),
+                    "erf_comparison.png",
+                )
+                print("  - Plotting theory comparison...")
+                save_figure(
+                    plotting.plot_condensation_projections(
+                        best_model, sample_ids, val_arrays, metadata, target="theory", **common
+                    ),
+                    "theory_comparison.png",
+                )
+                print("  - Plotting latent-space tendencies...")
+                save_figure(
+                    plotting.plot_condensation_latent_space(
+                        best_model,
+                        val_arrays,
+                        metadata,
+                        target=params["cond_loss_type"],
+                        **common,
+                    ),
+                    "latent_space.png",
+                )
+
+            print(f"All plots saved to: {output_dir}/")
 
     print("\nTraining complete!")
