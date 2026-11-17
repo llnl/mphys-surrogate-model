@@ -124,6 +124,30 @@ def test_number_aware_model_requires_explicit_dataset_scales():
         raise AssertionError("number-aware model accepted missing dataset scales")
 
 
+def test_decoder_standardizes_and_clips_physical_log_mass_per_number():
+    edges = np.geomspace(1.0e-6, 5.0e-3, 65)
+    params = {
+        "latent_dim": 3,
+        "process": "condensation",
+        "number_aware": True,
+        "rbin_median": np.sqrt(edges[:-1] * edges[1:]),
+        "M_scale": 2.0,
+        "N_scale": 5.0,
+        "lmn_mean": 1.0,
+        "lmn_std": 2.0,
+        "lmn_clip": 6.0,
+    }
+    model = model_factory.create_model("nwi", "nwi_simple", "none", params, 64)
+    latent = torch.tensor([[0.2, 0.3, 0.4, 2.0, 1.0]])
+    decoder_state = model._decoder_state(latent, latent[..., -2])
+    expected = (torch.log(torch.tensor(4.0 / 5.0)) - 1.0) / 2.0
+    torch.testing.assert_close(decoder_state[..., -1], expected.reshape(1))
+
+    extreme = latent.clone()
+    extreme[..., -1] = 1.0e-30
+    assert model._decoder_state(extreme, extreme[..., -2])[..., -1].item() == 6.0
+
+
 def test_condensation_theory_uses_physical_dmdlnr_then_returns_scaled_bin_tendency():
     model = make_model()
     batch = make_batch(batch_size=4)

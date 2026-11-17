@@ -25,6 +25,7 @@ DEFAULT_M_SCALE = 1.0e-3  # kg / m^3
 DEFAULT_N_SCALE = 1.0e6  # 1 / m^3
 DEFAULT_COAL_RATE_SCALE = 1.0 / 600.0  # 1 / s
 DEFAULT_V_SCALE = 1.0  # m / s
+DEFAULT_LMN_CLIP = 6.0
 
 
 class AllProcessesDataset(Dataset):
@@ -142,6 +143,25 @@ def prepare_all_processes_dataset(
     if np.any(M <= 0) or np.any(N <= 0):
         raise ValueError("Every sample must have positive total mass M and number N")
 
+    # Fit decoder-conditioning statistics on the training split only.  Use the
+    # physical totals: this is equivalent to undoing M_scale and N_scale after
+    # they are applied below, but avoids coupling these statistics to those
+    # user-configurable scales.
+    train_lmn = np.log(M[split_masks["train"]] / N[split_masks["train"]])
+    lmn_mean = float(train_lmn.mean())
+    lmn_std = float(train_lmn.std())
+    if not np.isfinite(lmn_mean) or not np.isfinite(lmn_std):
+        raise ValueError("Training log(M/N) statistics must be finite")
+    # A unit scale is the least surprising behavior for tiny or degenerate
+    # datasets where every training sample has the same mean droplet mass.
+    if lmn_std <= np.finfo(np.float64).eps:
+        lmn_std = 1.0
+    lmn_clip_count = int(
+        np.count_nonzero(np.abs((train_lmn - lmn_mean) / lmn_std) > DEFAULT_LMN_CLIP)
+    )
+    scales["lmn_mean"] = lmn_mean
+    scales["lmn_std"] = lmn_std
+
     dgdt_cond = ds["dgdt_cond"].transpose("sample", "bin").to_numpy()
     dgdt_coal = ds["dgdt_coal"].transpose("sample", "bin").to_numpy()
     vt_mass_flux = ds["vt_mass_flux"].transpose("sample", "bin").to_numpy()
@@ -184,6 +204,8 @@ def prepare_all_processes_dataset(
         "spectra_representation": "normalized_bin_fraction",
         "split_sizes": {name: int(mask.sum()) for name, mask in split_masks.items()},
         "normalization": scales,
+        "lmn_clip": DEFAULT_LMN_CLIP,
+        "lmn_train_clip_count": lmn_clip_count,
     }
     return {"datasets": datasets, "arrays": all_arrays, "metadata": metadata}
 

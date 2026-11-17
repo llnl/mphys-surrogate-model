@@ -174,10 +174,17 @@ class TestAllProcessesData(unittest.TestCase):
     def test_fixed_process_scales_and_physical_fields(self):
         arrays = self.result["arrays"]["validate"]
         source_index = 1
+        dlnr = self.result["metadata"]["dlnr"]
         physical_M = (
             self.source["dmdlnr"].values[source_index]
-            * self.result["metadata"]["dlnr"]
+            * dlnr
         ).sum()
+        train_M = (self.source["dmdlnr"].values[[0, 3]] * dlnr).sum(axis=1)
+        train_N = (self.source["dndlnr"].values[[0, 3]] * dlnr).sum(axis=1)
+        train_lmn = np.log(train_M / train_N)
+        expected_lmn_std = train_lmn.std()
+        if expected_lmn_std <= np.finfo(float).eps:
+            expected_lmn_std = 1.0
 
         np.testing.assert_allclose(
             arrays["dgdt_coal"],
@@ -204,8 +211,21 @@ class TestAllProcessesData(unittest.TestCase):
                 "N_scale": N_SCALE,
                 "coal_rate_scale": COAL_RATE_SCALE,
                 "v_scale": V_SCALE,
+                "lmn_mean": train_lmn.mean(),
+                "lmn_std": expected_lmn_std,
             },
         )
+
+    def test_log_mass_per_number_stats_use_training_split_only(self):
+        dlnr = self.result["metadata"]["dlnr"]
+        M = (self.source["dmdlnr"].values * dlnr).sum(axis=1)
+        N = (self.source["dndlnr"].values * dlnr).sum(axis=1)
+        train_lmn = np.log(M[[0, 3]] / N[[0, 3]])
+        normalization = self.result["metadata"]["normalization"]
+        np.testing.assert_allclose(normalization["lmn_mean"], train_lmn.mean())
+        expected_std = train_lmn.std() if train_lmn.std() > np.finfo(float).eps else 1.0
+        np.testing.assert_allclose(normalization["lmn_std"], expected_std)
+        self.assertEqual(self.result["metadata"]["lmn_train_clip_count"], 0)
 
     def test_numpy_denormalization_round_trip(self):
         split_indices = {

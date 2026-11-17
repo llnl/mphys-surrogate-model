@@ -4,6 +4,7 @@ Allows mixing and matching different encoder types, decoder types, and dynamics 
 """
 
 import math
+import warnings
 
 import torch
 from torch import nn
@@ -30,6 +31,10 @@ class ComposedModel(nn.Module):
         M_scale=1.0,
         N_scale=1.0,
         ratio_tolerance=1.0e-12,
+        standardize_lmn=False,
+        lmn_mean=0.0,
+        lmn_std=1.0,
+        lmn_clip=6.0,
     ):
         super(ComposedModel, self).__init__()
         self.encoder = encoder
@@ -41,6 +46,17 @@ class ComposedModel(nn.Module):
         self.M_scale = M_scale
         self.N_scale = N_scale
         self.ratio_tolerance = ratio_tolerance
+        self.standardize_lmn = standardize_lmn
+        self.lmn_clip = lmn_clip
+        # These travel with the module across devices.  They are non-persistent
+        # because params.json is the source of truth and old state dicts must
+        # remain loadable without missing-buffer errors.
+        self.register_buffer(
+            "lmn_mean", torch.as_tensor(float(lmn_mean)), persistent=False
+        )
+        self.register_buffer(
+            "lmn_std", torch.as_tensor(float(lmn_std)), persistent=False
+        )
         if number_aware:
             if rbin_median is None:
                 raise ValueError("number-aware models require rbin_median")
@@ -74,6 +90,10 @@ class ComposedModel(nn.Module):
             (M * self.M_scale).clamp_min(self.ratio_tolerance)
             / (N * self.N_scale).clamp_min(self.ratio_tolerance)
         ).unsqueeze(-1)
+        if self.standardize_lmn:
+            ratio = ((ratio - self.lmn_mean) / self.lmn_std).clamp(
+                -self.lmn_clip, self.lmn_clip
+            )
         shape = self._shape_coordinates(latent_mass)
         if self.encoder_type == "nwi":
             base = torch.cat(
@@ -353,6 +373,27 @@ def create_model(encoder_type, decoder_type, dynamics_type, params, n_bins):
                 + ", ".join(invalid_scales)
             )
 
+    has_lmn_stats = "lmn_mean" in params and "lmn_std" in params
+    standardize_lmn = number_aware and params.get("standardize_lmn", True) and has_lmn_stats
+    if number_aware and params.get("standardize_lmn", True) and not has_lmn_stats:
+        warnings.warn(
+            "No training-split lmn_mean/lmn_std found; using raw log(M/N) for "
+            "backward compatibility with older checkpoints.",
+            UserWarning,
+            stacklevel=2,
+        )
+    if standardize_lmn and (
+        not math.isfinite(params["lmn_mean"])
+        or not math.isfinite(params["lmn_std"])
+        or params["lmn_std"] <= 0
+    ):
+        raise ValueError("lmn_mean must be finite and lmn_std must be positive and finite")
+    if standardize_lmn and (
+        not math.isfinite(params.get("lmn_clip", 6.0))
+        or params.get("lmn_clip", 6.0) <= 0
+    ):
+        raise ValueError("lmn_clip must be positive and finite")
+
     # Create components
     encoder = create_encoder(encoder_type, n_bins, n_latent, params)
     decoder = create_decoder(decoder_type, n_bins, n_latent, params)
@@ -371,6 +412,10 @@ def create_model(encoder_type, decoder_type, dynamics_type, params, n_bins):
         M_scale=params["M_scale"] if number_aware else params.get("M_scale", 1.0),
         N_scale=params["N_scale"] if number_aware else params.get("N_scale", 1.0),
         ratio_tolerance=params.get("tol", 1.0e-12),
+        standardize_lmn=standardize_lmn,
+        lmn_mean=params.get("lmn_mean", 0.0),
+        lmn_std=params.get("lmn_std", 1.0),
+        lmn_clip=params.get("lmn_clip", 6.0),
     )
 
     return model

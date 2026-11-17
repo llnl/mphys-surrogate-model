@@ -263,6 +263,12 @@ def setup_all_processes_dataloaders(params, path=du.DEFAULT_ALL_PROCESSES_PATH):
         ),
         v_scale=params.get("v_scale", du.DEFAULT_V_SCALE),
     )
+    if params.get("number_aware", False) and params.get("standardize_lmn", True):
+        print(
+            "Standardizing log(M/N) with training-split statistics; "
+            f"{data['metadata']['lmn_train_clip_count']} training samples exceed "
+            f"+/-{data['metadata']['lmn_clip']:g} and will be clipped"
+        )
     batch_size = params["batch_size"]
     eval_batch_size = params.get("eval_batch_size", batch_size)
     num_workers = params.get("num_workers", 0)

@@ -35,7 +35,7 @@ params = {
     # Data
     # Training
     "random_seed": 1,
-    "num_epochs": 20,
+    "num_epochs": 10,
     "batch_size": 500,
     "learning_rate": 1e-3,
     "wd": 1e-3,
@@ -46,6 +46,9 @@ params = {
     # Model parameters
     "latent_dim": 3,
     "number_aware": True,
+    # Standardize the physical log(M/N) decoder condition using train-only
+    # statistics supplied by the combined dataset loader.
+    "standardize_lmn": True,
 
     # Loss parameters
     "tol": 1e-8,
@@ -61,7 +64,7 @@ params = {
     # - loss_weight_cond_dx: Projected condensation in physical space
     "loss_weight_recon": 1.0,
     "loss_weight_mass_recon": 1.0,
-    "loss_weight_number_recon": 1.0,
+    "loss_weight_number_recon": 0.1,
     "loss_weight_cond_dx": 1e5,
 
     # Output
@@ -93,6 +96,7 @@ if __name__ == "__main__":
     print(f"Validation samples: {metadata['split_sizes']['validate']}")
     print(f"Held-out test samples: {metadata['split_sizes']['test']}")
     params.update(metadata["normalization"])
+    params["lmn_clip"] = metadata["lmn_clip"]
     params["dlnr"] = metadata["dlnr"]
     params["rbin_median"] = metadata["rbin_median"]
     params["spectra_representation"] = metadata["spectra_representation"]
