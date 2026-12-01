@@ -46,7 +46,7 @@ params = {
 }
 
 
-def objective(trial, params, n_bins, train_data, test_data, dsd_time, x_train, m_train):
+def objective(trial, params, n_bins, train_data, val_data, dsd_time, x_train, m_train):
     # Set seed
     torch.manual_seed(params["random_seed"])
     np.random.seed(params["random_seed"])
@@ -119,15 +119,15 @@ def objective(trial, params, n_bins, train_data, test_data, dsd_time, x_train, m
     train_loader = torch.utils.data.DataLoader(
         train_data, batch_size=batch_size, shuffle=True
     )
-    test_loader = torch.utils.data.DataLoader(
-        test_data, batch_size=len(test_data), shuffle=True
+    val_loader = torch.utils.data.DataLoader(
+        val_data, batch_size=len(val_data), shuffle=False
     )
 
     # Training loop
     best_model, _ = training_utils.train_and_eval(
         model=model,
         train_loader=train_loader,
-        val_loader=test_loader,
+        val_loader=val_loader,
         optimizer=optimizer,
         scheduler=scheduler,
         loss_fn=loss_fn,
@@ -178,7 +178,7 @@ if __name__ == "__main__":
     parallel_flag = True
 
     # Setup dataloaders using unified utility
-    train_loader, test_loader, metadata = training_utils.setup_dataloaders(
+    train_loader, val_loader, metadata = training_utils.setup_dataloaders(
         params["data_src"], params
     )
     n_bins = metadata["n_bins"]
@@ -186,7 +186,7 @@ if __name__ == "__main__":
     x_train = metadata["x_train"]
     m_train = metadata["m_train"]
     train_data = train_loader.dataset
-    test_data = test_loader.dataset
+    val_data = val_loader.dataset
 
     # Set loss weights if needed (will be overridden by Optuna trials if tuning them)
     params = training_utils.set_loss_weights(params, train_data)
@@ -234,7 +234,7 @@ if __name__ == "__main__":
         params=params,
         n_bins=n_bins,
         train_data=train_data,
-        test_data=test_data,
+        val_data=val_data,
         dsd_time=dsd_time,
         x_train=x_train,
         m_train=m_train,

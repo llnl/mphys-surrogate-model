@@ -178,8 +178,12 @@ def plot_training_losses(losses, params, output_dir):
 
     for key, value in losses.items():
         if key != "total" and not key.startswith("val_"):
-            labels.append(key)
+            labels.append(f"{key} train")
             sub_losses.append(value)
+            val_key = f"val_{key}"
+            if val_key in losses:
+                labels.append(f"{key} validation")
+                sub_losses.append(losses[val_key])
 
     # Plot
     fig = plotting.plot_losses(
@@ -204,7 +208,8 @@ def generate_plots(model, metadata, params, output_dir):
 
     Args:
         model: Trained model
-        metadata: Dict with data arrays (x_train, x_test, m_train, m_test, r_bins_edges, dsd_time, n_bins)
+        metadata: Dict with training arrays and arrays for the split selected for
+            evaluation/plotting. Legacy metadata may still use ``x_test``.
         params: Dict with model parameters
         output_dir: Path to save directory
     """
@@ -213,21 +218,24 @@ def generate_plots(model, metadata, params, output_dir):
     save = params.get("save", True)
     show_plots = params.get("show_plots", False)
 
-    x_test = metadata["x_test"]
+    evaluation_split = metadata.get("evaluation_split", "test")
+    x_eval = metadata.get(f"x_{evaluation_split}", metadata.get("x_test"))
+    m_eval = metadata.get(f"m_{evaluation_split}", metadata.get("m_test"))
+    if x_eval is None or m_eval is None:
+        raise KeyError(f"Metadata has no arrays for evaluation split {evaluation_split!r}")
     x_train = metadata["x_train"]
-    m_test = metadata["m_test"]
     m_train = metadata["m_train"]
     r_bins_edges = metadata["r_bins_edges"]
     dsd_time = metadata["dsd_time"]
 
-    test_ids = [0, 10, 20, 30]
+    eval_ids = [0, 10, 20, 30]
     tplt = [0, 5, -1]
 
     # Plot distributions: reconstruction
     fig = plotting.plot_reconstructions(
         model,
-        test_ids,
-        x_test,
+        eval_ids,
+        x_eval,
         r_bins_edges,
     )
     if save:
@@ -239,13 +247,13 @@ def generate_plots(model, metadata, params, output_dir):
     if dynamics_type in ["sindy", "nn_dzdt"]:
         # Predictions: Multi time step
         fig = plotting.plot_predictions_dzdt(
-            test_ids,
+            eval_ids,
             tplt,
             params["latent_dim"],
             model,
             dsd_time,
-            x_test,
-            m_test,
+            x_eval,
+            m_eval,
             x_train,
             m_train,
             r_bins_edges,
@@ -257,65 +265,70 @@ def generate_plots(model, metadata, params, output_dir):
 
         # Plot trajectories of latent variables
         from src.data_utils import NormedBinDatasetDzDt
-        test_data = NormedBinDatasetDzDt(x_test, dsd_time, m_test)
+        eval_data = NormedBinDatasetDzDt(x_eval, dsd_time, m_eval)
 
         z_pred, z_data, x_pred = diagnostics.get_latent_trajectories_dzdt(
             params["latent_dim"],
             model,
-            test_data.t,
-            x_test,
-            m_test,
+            eval_data.t,
+            x_eval,
+            m_eval,
             x_train,
             m_train,
         )
         fig = plotting.plot_latent_trajectories(
-            params["latent_dim"], test_data.t, z_pred, z_data
+            params["latent_dim"], eval_data.t, z_pred, z_data,
+            split_name=evaluation_split,
         )
         if save:
             fig.savefig(output_dir / "trajectories.png")
         if show_plots:
             fig.show()
 
-        # Full test set performance
+        # Full selected-split performance
         fig = plotting.plot_full_testset_performance_recon(
-            model, x_test, params.get("tol", LOG_TOLERANCE)
+            model, x_eval, params.get("tol", LOG_TOLERANCE),
+            split_name=evaluation_split,
         )
         if save:
-            fig.savefig(output_dir / "full_test_recon.png")
+            fig.savefig(output_dir / f"full_{evaluation_split}_recon.png")
         if show_plots:
             fig.show()
 
         test_kl, test_wass, test_wun, test_mass_diff = diagnostics.get_performance_metrics(
-            x_test, m_test, z_pred, x_pred
+            x_eval, m_eval, z_pred, x_pred
         )
-        fig = plotting.plot_full_testset_performance_pred(test_kl, test_wass, test_mass_diff, dsd_time)
+        fig = plotting.plot_full_testset_performance_pred(
+            test_kl, test_wass, test_mass_diff, dsd_time,
+            split_name=evaluation_split,
+        )
         if save:
-            fig.savefig(output_dir / "full_test_pred.png")
+            fig.savefig(output_dir / f"full_{evaluation_split}_pred.png")
         if show_plots:
             fig.show()
 
         # Plot quantiles
         fig = plotting.plot_testset_quantiles_pred(
-            x_test, x_pred, test_wass, tplt, dsd_time, r_bins_edges
+            x_eval, x_pred, test_wass, tplt, dsd_time, r_bins_edges
         )
         if save:
-            fig.savefig(output_dir / "quantiles_test_pred.png")
+            fig.savefig(output_dir / f"quantiles_{evaluation_split}_pred.png")
         if show_plots:
             fig.show()
 
     elif dynamics_type == "autoregressive":
         # AR-specific plots
         from src.data_utils import NormedBinDatasetAR
-        test_data = NormedBinDatasetAR(x_test, m_test, lag=params["n_lag"])
+        eval_data = NormedBinDatasetAR(x_eval, m_eval, lag=params["n_lag"])
 
         # Predictions
         fig = plotting.plot_predictions_AE_AR(
             model,
-            test_ids,
+            eval_ids,
             dsd_time,
             tplt,
-            x_test,
-            m_test,
+            x_eval,
+            m_eval,
             r_bins_edges,
             n_lag=params["n_lag"]
         )
@@ -329,50 +342,56 @@ def generate_plots(model, metadata, params, output_dir):
             params["latent_dim"],
             model,
             dsd_time,
-            x_test,
-            m_test,
+            x_eval,
+            m_eval,
             n_lag=params["n_lag"]
         )
         fig = plotting.plot_latent_trajectories(
-            params["latent_dim"], dsd_time, z_pred, z_data
+            params["latent_dim"], dsd_time, z_pred, z_data,
+            split_name=evaluation_split,
         )
         if save:
             fig.savefig(output_dir / "trajectories.png")
         if show_plots:
             fig.show()
 
-        # Full test set performance
+        # Full selected-split performance
         fig = plotting.plot_full_testset_performance_recon(
-            model, x_test, params.get("tol", LOG_TOLERANCE)
+            model, x_eval, params.get("tol", LOG_TOLERANCE),
+            split_name=evaluation_split,
         )
         if save:
-            fig.savefig(output_dir / "full_test_recon.png")
+            fig.savefig(output_dir / f"full_{evaluation_split}_recon.png")
         if show_plots:
             fig.show()
 
         test_kl, test_wass, test_wun, test_mass_diff = diagnostics.get_performance_metrics(
-            x_test, m_test, z_pred, x_pred
+            x_eval, m_eval, z_pred, x_pred
         )
-        fig = plotting.plot_full_testset_performance_pred(test_kl, test_wass, test_mass_diff, dsd_time)
+        fig = plotting.plot_full_testset_performance_pred(
+            test_kl, test_wass, test_mass_diff, dsd_time,
+            split_name=evaluation_split,
+        )
         if save:
-            fig.savefig(output_dir / "full_test_pred.png")
+            fig.savefig(output_dir / f"full_{evaluation_split}_pred.png")
         if show_plots:
             fig.show()
 
         # Quantiles
         fig = plotting.plot_testset_quantiles_pred(
-            x_test, x_pred, test_wass, tplt, dsd_time, r_bins_edges
+            x_eval, x_pred, test_wass, tplt, dsd_time, r_bins_edges
         )
         if save:
-            fig.savefig(output_dir / "quantiles_test_pred.png")
+            fig.savefig(output_dir / f"quantiles_{evaluation_split}_pred.png")
         if show_plots:
             fig.show()
 
     # Plot latent space (generic for all models)
     fig = plotting.viz_3d_latent_space(
         model,
-        x_test,
+        x_eval,
         dsd_time,
+        split_name=evaluation_split,
     )
     if save:
         fig.write_html(output_dir / "latent_space.html")

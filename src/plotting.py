@@ -73,14 +73,14 @@ def plot_reconstructions(
     model, test_ids, x_test, r_bins_edges, t_plt=[0, -1], saveas=None
 ):
     """
-    Plot AE reconstructions of DSDs for selected test members and time steps.
+    Plot AE reconstructions for selected evaluation members and time steps.
 
     This function compares the actual DSDs to the autoencoder (AE) reconstructions
     for specified test member indices and time steps.
 
     :param model: Trained autoencoder model.
-    :param test_ids: List of indices for test set members to plot.
-    :param x_test: Test set DSD data array.
+    :param test_ids: Indices in the selected evaluation split.
+    :param x_test: DSD data from the selected evaluation split.
     :param r_bins_edges: Bin edges for DSD radius.
     :param t_plt: List of time indices to plot for each member.
     :param saveas: Optional path to save the figure.
@@ -128,15 +128,15 @@ def plot_flux_projections(
     model, test_ids, x_test, flux_test, r_bins_edges
 ):
     """
-    Plot projections of DSD sedimentation flux for selected test members and time steps.
+    Plot projections of DSD sedimentation flux for selected evaluation members.
 
     This function compares the actual binned flux to the latent-space flux projected into DSD space
     for specified test member indices.
 
     :param model: Trained model.
-    :param test_ids: List of indices for test set members to plot.
-    :param x_test: Test set DSD data array.
-    :param flux_test: Test set flux array.
+    :param test_ids: Indices in the selected evaluation split.
+    :param x_test: DSD data from the selected evaluation split.
+    :param flux_test: Flux data from the selected evaluation split.
     :param r_bins_edges: Bin edges for DSD radius.
     :return: The matplotlib figure object for further manipulation.
     """
@@ -297,9 +297,10 @@ def plot_latent_trajectories(
     z_data,
     saveas=None,
     n_samples=None,
+    split_name="test",
 ):
     """
-    Plot latent trajectories for test set DSDs and model predictions.
+    Plot latent trajectories for an evaluation split and model predictions.
 
     This function visualizes the evolution of latent variables and rescaled mass
     for both the data and model predictions across time.
@@ -359,7 +360,7 @@ def plot_latent_trajectories(
     ax[0][-1].set_title("mass (rescaled)")
     ax[0][0].set_ylabel("Data")
     ax[1][0].set_ylabel("Model")
-    fig.suptitle(f"Test set predicted Z(t)")
+    fig.suptitle(f"{split_name.capitalize()} set predicted Z(t)")
     fig.tight_layout()
 
     # Optional save
@@ -532,9 +533,9 @@ def plot_predictions_dzdt(
     return fig
 
 
-def viz_3d_latent_space(model, x_test, time, saveas=None):
+def viz_3d_latent_space(model, x_test, time, saveas=None, split_name="test"):
     """
-    Visualize the autoencoder latent space in 3D for the test set.
+    Visualize the autoencoder latent space for the selected evaluation split.
 
     This function creates a 3D scatter plot of the latent representations for the test set
     DSDs, colored by time. The output is an interactive html file that must
@@ -582,7 +583,7 @@ def viz_3d_latent_space(model, x_test, time, saveas=None):
                 hovertemplate="LD1: %{x:.4f}<br>"
                 + "LD2: %{y:.4f}<br>"
                 + "LD3: %{z:.4f}<br>"
-                + "Test Member: %{marker.color:d}<br>"
+                + f"{split_name.capitalize()} Member: %{{marker.color:d}}<br>"
                 + "Time Step: %{customdata}<br>",
                 customdata=tp_data,
             )
@@ -609,9 +610,11 @@ def viz_3d_latent_space(model, x_test, time, saveas=None):
     return fig
 
 
-def plot_full_testset_performance_recon(model, x_test, tol, saveas=None):
+def plot_full_testset_performance_recon(
+    model, x_test, tol, saveas=None, split_name="test"
+):
     """
-    Plot performance metrics for model predictions across the full test set.
+    Plot reconstruction metrics across the selected evaluation split.
 
     This function visualizes the KL divergence, Wasserstein distance, and total mass
     difference for model predictions compared to true DSDs, for all test set members
@@ -670,7 +673,7 @@ def plot_full_testset_performance_recon(model, x_test, tol, saveas=None):
         label=f"Wasserstein Distance (Mean={np.mean(test_wass):.2e})",
         extend="both",
     )
-    ax.set_xlabel(f"Test Member")
+    ax.set_xlabel(f"{split_name.capitalize()} Member")
     ax.set_ylabel(f"Time")
 
     # Optional save
@@ -682,10 +685,11 @@ def plot_full_testset_performance_recon(model, x_test, tol, saveas=None):
 
 
 def plot_full_testset_performance_pred(
-    test_kl, test_wass, test_mass_diff, dsd_time, order=None, saveas=None, figsize=None
+    test_kl, test_wass, test_mass_diff, dsd_time, order=None, saveas=None,
+    figsize=None, split_name="test"
 ):
     """
-    Plot performance metrics for model predictions across the full test set.
+    Plot prediction metrics across the selected evaluation split.
 
     This function visualizes the KL divergence, Wasserstein distance, and total mass
     difference for model predictions compared to true DSDs, for all test set members
@@ -738,7 +742,7 @@ def plot_full_testset_performance_pred(
         extend="both",
     )
     print(f"Wasserstein Distance (Mean={np.mean(test_wass):.2e})")
-    ax.set_xlabel(f"Test Member")
+    ax.set_xlabel(f"{split_name.capitalize()} Member")
     ax.set_ylabel(f"Time (s)")
     ax.set_yticks(list(tick_indices))
     ax.set_yticklabels(dsd_time[::2].astype(int))
@@ -753,7 +757,7 @@ def plot_full_testset_performance_pred(
         extend="both",
     )
     print(f"Total Mass Difference (MAE={np.mean(np.abs(test_mass_diff)):.2e})")
-    ax.set_xlabel(f"Test Member")
+    ax.set_xlabel(f"{split_name.capitalize()} Member")
     ax.set_ylabel(f"Time (s)")
     ax.set_yticks(list(tick_indices))
     ax.set_yticklabels(dsd_time[::2].astype(int))

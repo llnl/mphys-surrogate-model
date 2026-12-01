@@ -86,7 +86,7 @@ def run_full_training_test(config):
         print(f"Using {device} device")
 
         # Load data
-        train_loader, test_loader, metadata = training_utils.setup_dataloaders(
+        train_loader, val_loader, metadata = training_utils.setup_dataloaders(
             params["data_src"], params
         )
 
@@ -135,7 +135,7 @@ def run_full_training_test(config):
         best_model, losses = training_utils.train_and_eval(
             model,
             train_loader,
-            test_loader,
+            val_loader,
             optimizer,
             scheduler,
             loss_fn,

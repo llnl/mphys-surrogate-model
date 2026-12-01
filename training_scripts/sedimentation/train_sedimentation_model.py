@@ -85,7 +85,7 @@ if __name__ == "__main__":
     # Load data
     data = data_utils.open_sed_datasets()
 
-    train_loader, test_loader, metadata = training_utils.setup_dataloaders_sed(
+    train_loader, val_loader, metadata = training_utils.setup_dataloaders_sed(
         params["data_src"], params
     )
 
@@ -120,7 +120,7 @@ if __name__ == "__main__":
     best_model, losses = training_utils.train_and_eval(
         model,
         train_loader,
-        test_loader,
+        val_loader,
         optimizer,
         scheduler,
         loss_fn,
@@ -146,8 +146,11 @@ if __name__ == "__main__":
         save_utils.plot_training_losses(losses, params, output_dir)
 
         # Plot reconstructions
-        test_ids = np.random.randint(0, data["x_test"].shape[0], 5)
-        fig = plotting.plot_reconstructions(best_model, test_ids, data["x_test"][:,np.newaxis,:], data["r_bins_edges"])
+        val_ids = np.random.randint(0, data["x_validate"].shape[0], 5)
+        fig = plotting.plot_reconstructions(
+            best_model, val_ids, data["x_validate"][:, np.newaxis, :],
+            data["r_bins_edges"]
+        )
         fig.savefig(output_dir / "reconstructions.png") if params["save"] else None
         fig.show() if params["show_plots"] else None
 
@@ -159,11 +162,16 @@ if __name__ == "__main__":
 
         # Plot flux reconstructions
         if params["dynamics_type"] != "none":
-            fig = plotting.plot_flux_projections(best_model, test_ids, data["x_test"], data["flux_test"], data["r_bins_edges"])
+            fig = plotting.plot_flux_projections(
+                best_model, val_ids, data["x_validate"], data["flux_validate"],
+                data["r_bins_edges"]
+            )
             fig.savefig(output_dir / "projections.png") if params["save"] else None
             fig.show() if params["show_plots"] else None
 
             # Plot latent fluxes
-            fig = plotting.plot_latent_fluxes(best_model, data["x_test"], data["flux_test"])
+            fig = plotting.plot_latent_fluxes(
+                best_model, data["x_validate"], data["flux_validate"]
+            )
             fig.savefig(output_dir / "latent_fluxes.png") if params["save"] else None
             fig.show() if params["show_plots"] else None

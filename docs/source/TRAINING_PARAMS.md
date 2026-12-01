@@ -207,7 +207,8 @@ trained_models/ffnn_ffnn_sindy/20260604_130740_erf_latent3_order2_ep1_lr4e-03_bs
 Each directory contains:
 - `model.pth` - Model weights
 - `params.json` - Full parameters used
-- `losses.pkl` - Training/test losses
+- `losses.pkl` - Training/validation losses (the held-out test split is never
+  used for optimization, scheduling, or early stopping)
 - Various plots (`losses.png`, `reconstructions.png`, `predictions.png`, `trajectories.png`, etc.)
 
 ## Running Training Scripts

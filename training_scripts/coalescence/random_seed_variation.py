@@ -48,7 +48,7 @@ params = {
 
 def train_model(args):
     # Unpack args
-    random_seed, n_bins, train_loader, test_loader, params_copy = args
+    random_seed, n_bins, train_loader, val_loader, params_copy = args
 
     # Set this once per worker process
     torch.set_num_threads(1)
@@ -85,7 +85,7 @@ def train_model(args):
     _, losses = training_utils.train_and_eval(
         model=model,
         train_loader=train_loader,
-        val_loader=test_loader,
+        val_loader=val_loader,
         optimizer=optimizer,
         scheduler=scheduler,
         loss_fn=loss_fn,
@@ -109,7 +109,7 @@ if __name__ == "__main__":
     parallel_flag = True
 
     # Setup dataloaders using unified utility
-    train_loader, test_loader, metadata = training_utils.setup_dataloaders(
+    train_loader, val_loader, metadata = training_utils.setup_dataloaders(
         params["data_src"], params
     )
     n_bins = metadata["n_bins"]
@@ -159,7 +159,7 @@ if __name__ == "__main__":
         import copy
 
         worker_args = [
-            (i, n_bins, train_loader, test_loader, copy.deepcopy(params))
+            (i, n_bins, train_loader, val_loader, copy.deepcopy(params))
             for i in range(total_trials)
         ]
         with Pool(processes=n_workers) as pool:
@@ -170,7 +170,7 @@ if __name__ == "__main__":
         for i in range(total_trials):
             import copy
 
-            args = (i, n_bins, train_loader, test_loader, copy.deepcopy(params))
+            args = (i, n_bins, train_loader, val_loader, copy.deepcopy(params))
             res[i] = train_model(args)
     stop_time = time.time()
     print(f"Duration: {stop_time - start_time}")

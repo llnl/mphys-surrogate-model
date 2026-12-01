@@ -569,7 +569,7 @@ def plot_comparison(op, rom, ref, cmp, path=None, spectra_times=None):
     ax[3].set(xlabel="t [s]", ylabel="relative L1", title="Spectral error decomposition")
     ax[3].legend(fontsize=8)
     if spectra_times is None:
-        spectra_times = np.linspace(t[0], t[-1], 4)
+        spectra_times = np.linspace(t[0], t[-1], 3)
     r = op.grid.r_center * 1e6
     for k, ts in enumerate(spectra_times):
         i = np.argmin(np.abs(t - ts))

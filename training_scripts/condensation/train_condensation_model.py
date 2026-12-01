@@ -36,7 +36,7 @@ params = {
     # Data
     # Training
     "random_seed": 1,
-    "num_epochs": 50,
+    "num_epochs": 20,
     "batch_size": 500,
     "learning_rate": 1e-3,
     "wd": 1e-3,
@@ -46,7 +46,7 @@ params = {
 
     # Model parameters
     "latent_dim": 3,
-    "number_aware": True,
+    "number_aware": False,
     # Standardize the physical log(M/N) decoder condition using train-only
     # statistics supplied by the combined dataset loader.
     "standardize_lmn": True,
@@ -65,13 +65,16 @@ params = {
     # - loss_weight_cond_dx: Projected condensation in physical space
     "loss_weight_recon": 1.0,
     "loss_weight_mass_recon": 1.0,
-    "loss_weight_number_recon": 0.1,
-    "loss_weight_cond_dx": 1e5,
+    "loss_weight_number_recon": 0.0,
+    "loss_weight_cond_dx": 1e6,
 
     # Output
     "save": True,
     "plot": True,
     "show_plots": True,
+    # Post-training evaluation/plots use the held-out test split. Set this to
+    # "validate" when intentionally inspecting validation behavior.
+    "evaluation_split": "test",
 }
 
 
@@ -93,6 +96,10 @@ if __name__ == "__main__":
     train_loader = loaders["train"]
     # Use validation for model selection; preserve the held-out test split.
     val_loader = loaders["validate"]
+    evaluation_split = params.get("evaluation_split", "test")
+    if evaluation_split not in ("validate", "test"):
+        raise ValueError("evaluation_split must be 'validate' or 'test'")
+    evaluation_loader = loaders[evaluation_split]
     print(f"Training samples: {metadata['split_sizes']['train']}")
     print(f"Validation samples: {metadata['split_sizes']['validate']}")
     print(f"Held-out test samples: {metadata['split_sizes']['test']}")
@@ -176,11 +183,11 @@ if __name__ == "__main__":
 
         if params.get("plot", True):
             print("\nGenerating condensation analysis plots...")
-            val_arrays = val_loader.dataset.arrays
+            evaluation_arrays = evaluation_loader.dataset.arrays
             rng = np.random.default_rng(params["random_seed"])
-            n_samples = min(5, len(val_arrays["M"]))
+            n_samples = min(5, len(evaluation_arrays["M"]))
             sample_ids = np.sort(
-                rng.choice(len(val_arrays["M"]), n_samples, replace=False)
+                rng.choice(len(evaluation_arrays["M"]), n_samples, replace=False)
             )
 
             def save_figure(fig, filename):
@@ -189,12 +196,12 @@ if __name__ == "__main__":
                     fig.show()
                 plt.close(fig)
 
-            print("  - Plotting reconstructions...")
+            print(f"  - Plotting {evaluation_split} reconstructions...")
             save_figure(
                 plotting.plot_condensation_reconstructions(
-                    best_model, sample_ids, val_arrays, metadata
+                    best_model, sample_ids, evaluation_arrays, metadata
                 ),
-                "reconstructions.png",
+                f"{evaluation_split}_reconstructions.png",
             )
 
             if params["encoder_type"] == "nwi":
@@ -212,27 +219,27 @@ if __name__ == "__main__":
                 print("  - Plotting ERF condensation projections...")
                 save_figure(
                     plotting.plot_condensation_projections(
-                        best_model, sample_ids, val_arrays, metadata, target="erf", **common
+                        best_model, sample_ids, evaluation_arrays, metadata, target="erf", **common
                     ),
-                    "erf_comparison.png",
+                    f"{evaluation_split}_erf_comparison.png",
                 )
                 print("  - Plotting theory comparison...")
                 save_figure(
                     plotting.plot_condensation_projections(
-                        best_model, sample_ids, val_arrays, metadata, target="theory", **common
+                        best_model, sample_ids, evaluation_arrays, metadata, target="theory", **common
                     ),
-                    "theory_comparison.png",
+                    f"{evaluation_split}_theory_comparison.png",
                 )
                 print("  - Plotting latent-space tendencies...")
                 save_figure(
                     plotting.plot_condensation_latent_space(
                         best_model,
-                        val_arrays,
+                        evaluation_arrays,
                         metadata,
                         target=params["cond_loss_type"],
                         **common,
                     ),
-                    "latent_space.png",
+                    f"{evaluation_split}_latent_space.png",
                 )
 
             print(f"All plots saved to: {output_dir}/")

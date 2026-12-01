@@ -303,7 +303,11 @@ def open_box_dataset():
     """
     Open box dataset. Paths are hardcoded but relative.
 
-    :return: X train (dimensioned), mass train, X test (dimensioned), mass test, radius bin edges, number of bins, DSD time
+    This legacy dataset has two splits only. The file historically named
+    ``box64_test.nc`` is therefore the validation split, not a held-out test
+    split.
+
+    :return: X train, mass train, X validation, mass validation, radius bin edges, number of bins, DSD time
     """
     # Set path
     dpath = Path(__file__).parent.parent / "data" / "pysdm"
@@ -321,16 +325,15 @@ def open_box_dataset():
     n_bins = x_train.shape[2]
     dsd_time = (ds_all["time"] / np.timedelta64(1, "s")).to_numpy()
 
-    # Test dataset
-    ds_test = xr.open_dataset(dpath / "box64_test.nc", decode_timedelta=True)
-    m_test = ds_test["dvdlnr"].sum(dim="mass_bin_idx")
-    # x_test is now unnormalized DSD (but scaled by m_scale)
-    x_test = (
-        ds_test["dvdlnr"].transpose("run", "time", "mass_bin_idx").to_numpy() / m_scale
+    # Validation dataset. Keep the historical filename for data compatibility.
+    ds_validate = xr.open_dataset(dpath / "box64_test.nc", decode_timedelta=True)
+    m_validate = ds_validate["dvdlnr"].sum(dim="mass_bin_idx")
+    x_validate = (
+        ds_validate["dvdlnr"].transpose("run", "time", "mass_bin_idx").to_numpy() / m_scale
     )
-    m_test = m_test.to_numpy() / m_scale
+    m_validate = m_validate.to_numpy() / m_scale
 
-    return (x_train, m_train, x_test, m_test, r_bins_edges, n_bins, dsd_time)
+    return (x_train, m_train, x_validate, m_validate, r_bins_edges, n_bins, dsd_time)
 
 
 def open_erf_dataset(path=None, sample_time=None):
@@ -339,18 +342,21 @@ def open_erf_dataset(path=None, sample_time=None):
 
     :param path: Optional path to read from different location
     :param sample_time: Optional specific sample time to read
-    :return: X train (dimensioned), mass train, X test (dimensioned), mass test, radius bin edges, number of bins, DSD time
+    The legacy ERF coalescence data has two splits only. Its ``*_test.nc``
+    file is used as validation data during training and evaluation.
+
+    :return: X train, mass train, X validation, mass validation, radius bin edges, number of bins, DSD time
     """
     if path is None:
         path = Path(__file__).parent.parent / "data"
         ds_all = xr.open_dataset(path / "congestus_coal_200m_train.nc")
-        ds_test = xr.open_dataset(path / "congestus_coal_200m_test.nc")
+        ds_validate = xr.open_dataset(path / "congestus_coal_200m_test.nc")
     else:
         ds_all = xr.open_dataset(path + "_train.nc")
-        ds_test = xr.open_dataset(path + "_test.nc")
+        ds_validate = xr.open_dataset(path + "_test.nc")
     if sample_time is not None:
         ds_all = ds_all.isel(t=sample_time)
-        ds_test = ds_test.isel(t=sample_time)
+        ds_validate = ds_validate.isel(t=sample_time)
     r_bins_edges = ds_all["rbin_l"]
     m_train = ds_all["dmdlnr"].sum(dim="bin").transpose("loc", "t")
     m_scale = m_train.max().item()
@@ -360,12 +366,11 @@ def open_erf_dataset(path=None, sample_time=None):
     n_bins = x_train.shape[2]
     dsd_time = ds_all["t"].to_numpy()
     dsd_time = dsd_time - dsd_time[0]
-    m_test = ds_test["dmdlnr"].sum(dim="bin").transpose("loc", "t")
-    # x_test is now unnormalized DSD (scaled by m_scale)
-    x_test = ds_test["dmdlnr"].transpose("loc", "t", "bin").to_numpy() / m_scale
-    m_test = m_test.to_numpy() / m_scale
+    m_validate = ds_validate["dmdlnr"].sum(dim="bin").transpose("loc", "t")
+    x_validate = ds_validate["dmdlnr"].transpose("loc", "t", "bin").to_numpy() / m_scale
+    m_validate = m_validate.to_numpy() / m_scale
 
-    return (x_train, m_train, x_test, m_test, r_bins_edges, n_bins, dsd_time)
+    return (x_train, m_train, x_validate, m_validate, r_bins_edges, n_bins, dsd_time)
 
 def open_sed_datasets(path=None):
     """
@@ -373,23 +378,24 @@ def open_sed_datasets(path=None):
 
     :param path: Optional path to read from different location
     :param sample_time: Optional specific sample time to read
-    :return: X train, mass train, X test, mass test, radius bin edges, number of bins, DSD time
+    This legacy dataset has no independent test split; ``test_data.nc`` is the
+    validation source retained under its historical filename.
     """
     if path is None:
         path = Path(__file__).parent.parent / "data/erf_data/sed_congestus"
         ds_all = xr.open_dataset(path / "train_data.nc")
-        ds_test = xr.open_dataset(path / "test_data.nc")
+        ds_validate = xr.open_dataset(path / "test_data.nc")
     else:
         ds_all = xr.open_dataset(path / "train_data.nc")
-        ds_test = xr.open_dataset(path / "test_data.nc")
+        ds_validate = xr.open_dataset(path / "test_data.nc")
 
     # Training datasets: mass, UNnormalized DSD, and sedimentation flux
     m_train = ds_all["dmdlnr"].sum(dim="bin").to_numpy()
     x_train = ds_all["dmdlnr"].transpose("loc", "bin").to_numpy()
     flux_train = ds_all["vt_mass_flux"].transpose("loc", "bin").to_numpy()
-    m_test = ds_test["dmdlnr"].sum(dim="bin").to_numpy()
-    x_test = ds_test["dmdlnr"].transpose("loc", "bin").to_numpy()
-    flux_test = ds_test["vt_mass_flux"].transpose("loc", "bin").to_numpy()
+    m_validate = ds_validate["dmdlnr"].sum(dim="bin").to_numpy()
+    x_validate = ds_validate["dmdlnr"].transpose("loc", "bin").to_numpy()
+    flux_validate = ds_validate["vt_mass_flux"].transpose("loc", "bin").to_numpy()
 
     # Scale based on training data
     m_scale = m_train.max()
@@ -400,18 +406,19 @@ def open_sed_datasets(path=None):
     m_train = m_train / m_scale
     x_train = x_train / m_scale
     flux_train = flux_train / flux_scale
-    m_test = m_test / m_scale
-    x_test = x_test / m_scale
-    flux_test = flux_test / flux_scale
+    m_validate = m_validate / m_scale
+    x_validate = x_validate / m_scale
+    flux_validate = flux_validate / flux_scale
 
     # gather outputs
     outputs = {
         "x_train": x_train,
         "m_train": m_train,
         "flux_train": flux_train,
-        "x_test": x_test,
-        "m_test": m_test,
-        "flux_test": flux_test,
+        "x_validate": x_validate,
+        "m_validate": m_validate,
+        "flux_validate": flux_validate,
+        "evaluation_split": "validate",
         "r_bins_edges": ds_all["rbin_l"].to_numpy(),
         "r_bins_edges_r": ds_all["rbin_r"].to_numpy(),
         "n_bins": x_train.shape[-1],
@@ -421,7 +428,13 @@ def open_sed_datasets(path=None):
     return outputs
 
 
-def open_congestus_5400_dataset(test_size=0.2, random_state=1, filename="5400_filtered_100m.nc"):
+def open_congestus_5400_dataset(
+    validation_size=0.2,
+    random_state=1,
+    filename="5400_filtered_100m.nc",
+    *,
+    test_size=None,
+):
     """
     Open congestus 5400s filtered 100m dataset for condensation modeling.
 
@@ -433,20 +446,28 @@ def open_congestus_5400_dataset(test_size=0.2, random_state=1, filename="5400_fi
     - rh: Relative humidity (dimensionless)
 
     Args:
-        test_size: Fraction of data to use for testing (default 0.2)
-        random_state: Random seed for train/test split (default 1)
+        validation_size: Fraction of data to use for validation (default 0.2).
+            This legacy dataset has no independent test split.
+        random_state: Random seed for train/validation split (default 1)
         filename: File in data/erf_data/congestus, e.g. "5400_filtered_200m.nc"
             (smoother spectra; preferable for the theory loss)
+        test_size: Deprecated alias for ``validation_size`` retained for old
+            notebooks whose two-way split was historically called test.
 
     Returns:
-        Dictionary with train/test splits and metadata
+        Dictionary with train/validation splits and metadata
     """
+    if test_size is not None:
+        validation_size = test_size
+
     # Load dataset
     dpath = Path(__file__).parent.parent / "data" / "erf_data" / "congestus"
     ds = xr.open_dataset(dpath / filename)
 
-    # Split into train/test
-    ds_train, train_idx, ds_test, test_idx = split_by_index(ds, "loc", test_size, random_state)
+    # This legacy source has two splits only.
+    ds_train, train_idx, ds_validate, validate_idx = split_by_index(
+        ds, "loc", validation_size, random_state
+    )
 
     # Extract and compute scales from training data
     # DSD mass scale
@@ -464,13 +485,13 @@ def open_congestus_5400_dataset(test_size=0.2, random_state=1, filename="5400_fi
     temp_train = ds_train["temp"].transpose("loc", "t").to_numpy()[:, 0]
     sat_ratio_train = ds_train["sat_ratio"].transpose("loc", "t").to_numpy()[:, 0]
 
-    # Prepare test data
-    m_test = ds_test["dmdlnr"].sum(dim="bin")
-    x_test = ds_test["dmdlnr"].transpose("loc", "t", "bin").to_numpy()[:, 0, :] / m_scale
-    m_test = m_test.transpose("loc", "t").to_numpy()[:, 0] / m_scale
-    dgdt_test = ds_test["dgdt_cond"].transpose("loc", "t", "bin").to_numpy()[:, 0, :] / cond_scale
-    temp_test = ds_test["temp"].transpose("loc", "t").to_numpy()[:, 0]
-    sat_ratio_test = ds_test["sat_ratio"].transpose("loc", "t").to_numpy()[:, 0]
+    # Prepare validation data
+    m_validate = ds_validate["dmdlnr"].sum(dim="bin")
+    x_validate = ds_validate["dmdlnr"].transpose("loc", "t", "bin").to_numpy()[:, 0, :] / m_scale
+    m_validate = m_validate.transpose("loc", "t").to_numpy()[:, 0] / m_scale
+    dgdt_validate = ds_validate["dgdt_cond"].transpose("loc", "t", "bin").to_numpy()[:, 0, :] / cond_scale
+    temp_validate = ds_validate["temp"].transpose("loc", "t").to_numpy()[:, 0]
+    sat_ratio_validate = ds_validate["sat_ratio"].transpose("loc", "t").to_numpy()[:, 0]
 
     # Bin information
     r_bins_edges = ds["rbin_l"].to_numpy()
@@ -486,11 +507,12 @@ def open_congestus_5400_dataset(test_size=0.2, random_state=1, filename="5400_fi
         "dgdt_train": dgdt_train,  # [n_train, n_bins]
         "temp_train": temp_train,  # [n_train]
         "sat_ratio_train": sat_ratio_train,  # [n_train]
-        "x_test": x_test,  # [n_test, n_bins]
-        "m_test": m_test,  # [n_test]
-        "dgdt_test": dgdt_test,  # [n_test, n_bins]
-        "temp_test": temp_test,  # [n_test]
-        "sat_ratio_test": sat_ratio_test,  # [n_test]
+        "x_validate": x_validate,
+        "m_validate": m_validate,
+        "dgdt_validate": dgdt_validate,
+        "temp_validate": temp_validate,
+        "sat_ratio_validate": sat_ratio_validate,
+        "evaluation_split": "validate",
         "r_bins_edges": r_bins_edges,  # [n_bins]
         "r_bins_edges_r": r_bins_edges_r,  # [n_bins]
         "rbin_median": rbin_median,  # [n_bins] geometric centers

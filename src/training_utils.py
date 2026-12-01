@@ -73,15 +73,16 @@ def setup_dataloaders(data_src, params):
         params: Dict with batch_size and model-specific parameters
 
     Returns:
-        train_loader, test_loader, metadata dict with (r_bins_edges, n_bins, dsd_time, x_test, m_test, x_train, m_train)
+        train_loader, val_loader, and metadata. These legacy datasets have no
+        independent held-out test split.
     """
     # Open dataset
     if data_src == "box":
         (
             x_train,
             m_train,
-            x_test,
-            m_test,
+            x_validate,
+            m_validate,
             r_bins_edges,
             n_bins,
             dsd_time,
@@ -90,8 +91,8 @@ def setup_dataloaders(data_src, params):
         (
             x_train,
             m_train,
-            x_test,
-            m_test,
+            x_validate,
+            m_validate,
             r_bins_edges,
             n_bins,
             dsd_time,
@@ -105,15 +106,15 @@ def setup_dataloaders(data_src, params):
     if dynamics_type == "autoregressive":
         # AR uses lag-based dataset
         train_data = du.NormedBinDatasetAR(x_train, m_train, lag=params["n_lag"])
-        test_data = du.NormedBinDatasetAR(x_test, m_test, lag=params["n_lag"])
+        val_data = du.NormedBinDatasetAR(x_validate, m_validate, lag=params["n_lag"])
     elif dynamics_type in ["sindy", "nn_dzdt"]:
         # Derivative-based dynamics use DzDt dataset
         train_data = du.NormedBinDatasetDzDt(x_train, dsd_time, m_train)
-        test_data = du.NormedBinDatasetDzDt(x_test, dsd_time, m_test)
+        val_data = du.NormedBinDatasetDzDt(x_validate, dsd_time, m_validate)
     elif dynamics_type == "none":
         # Pure autoencoder
         train_data = du.NormedBinDatasetDzDt(x_train, dsd_time, m_train)
-        test_data = du.NormedBinDatasetDzDt(x_test, dsd_time, m_test)
+        val_data = du.NormedBinDatasetDzDt(x_validate, dsd_time, m_validate)
     else:
         raise NotImplementedError(f"Unknown dynamics_type: {dynamics_type}")
 
@@ -121,8 +122,8 @@ def setup_dataloaders(data_src, params):
     train_loader = DataLoader(
         train_data, batch_size=params["batch_size"], shuffle=True
     )
-    test_loader = DataLoader(
-        test_data, batch_size=len(test_data), shuffle=False
+    val_loader = DataLoader(
+        val_data, batch_size=len(val_data), shuffle=False
     )
 
     metadata = {
@@ -131,11 +132,12 @@ def setup_dataloaders(data_src, params):
         "dsd_time": dsd_time,
         "x_train": x_train,
         "m_train": m_train,
-        "x_test": x_test,
-        "m_test": m_test,
+        "x_validate": x_validate,
+        "m_validate": m_validate,
+        "evaluation_split": "validate",
     }
 
-    return train_loader, test_loader, metadata
+    return train_loader, val_loader, metadata
 
 def setup_dataloaders_sed(data_src, params):
     """
@@ -146,7 +148,8 @@ def setup_dataloaders_sed(data_src, params):
         params: Dict with batch_size and model-specific parameters
 
     Returns:
-        train_loader, test_loader, metadata dict with (r_bins_edges, n_bins, dsd_time, x_test, flux_test, x_train, flux_train)
+        train_loader, val_loader, and metadata. The legacy sedimentation data
+        has no independent test split.
     """
     # Open dataset
     if data_src == "erf":
@@ -162,7 +165,9 @@ def setup_dataloaders_sed(data_src, params):
     if dynamics_type in ["sindy", "nn_dzdt", "none"]:
         # Derivative-based dynamics use DzDt dataset
         train_data = du.BinDatasetSed(data["x_train"], data["flux_train"], data["m_train"])
-        test_data = du.BinDatasetSed(data["x_test"], data["flux_test"], data["m_test"])
+        val_data = du.BinDatasetSed(
+            data["x_validate"], data["flux_validate"], data["m_validate"]
+        )
     else:
         raise NotImplementedError(f"Unknown dynamics_type: {dynamics_type}")
 
@@ -170,8 +175,8 @@ def setup_dataloaders_sed(data_src, params):
     train_loader = DataLoader(
         train_data, batch_size=params["batch_size"], shuffle=True
     )
-    test_loader = DataLoader(
-        test_data, batch_size=len(test_data), shuffle=False
+    val_loader = DataLoader(
+        val_data, batch_size=len(val_data), shuffle=False
     )
 
     metadata = {
@@ -179,13 +184,15 @@ def setup_dataloaders_sed(data_src, params):
         "n_bins": data["n_bins"],
         "x_train": data["x_train"],
         "flux_train": data["flux_train"],
-        "x_test": data["x_test"],
-        "flux_test": data["flux_test"],
+        "x_validate": data["x_validate"],
+        "m_validate": data["m_validate"],
+        "flux_validate": data["flux_validate"],
+        "evaluation_split": "validate",
         "m_scale": data["m_scale"],
         "flux_scale": data["flux_scale"],
     }
 
-    return train_loader, test_loader, metadata
+    return train_loader, val_loader, metadata
 
 
 def setup_dataloaders_cond(params, data):
@@ -194,10 +201,11 @@ def setup_dataloaders_cond(params, data):
 
     Args:
         params: Parameters dict with batch_size
-        data: Dict from open_congestus_5400_dataset() containing train/test data
+        data: Dict from open_congestus_5400_dataset() containing
+            train/validation data
 
     Returns:
-        train_loader, test_loader, metadata dict
+        train_loader, val_loader, metadata dict
     """
     # Create datasets
     train_data = du.CondensationDataset(
@@ -208,20 +216,20 @@ def setup_dataloaders_cond(params, data):
         data["m_train"],
     )
 
-    test_data = du.CondensationDataset(
-        data["x_test"],
-        data["dgdt_test"],
-        data["temp_test"],
-        data["sat_ratio_test"],
-        data["m_test"],
+    val_data = du.CondensationDataset(
+        data["x_validate"],
+        data["dgdt_validate"],
+        data["temp_validate"],
+        data["sat_ratio_validate"],
+        data["m_validate"],
     )
 
     # Create data loaders
     train_loader = DataLoader(
         train_data, batch_size=params["batch_size"], shuffle=True
     )
-    test_loader = DataLoader(
-        test_data, batch_size=len(test_data), shuffle=False
+    val_loader = DataLoader(
+        val_data, batch_size=len(val_data), shuffle=False
     )
 
     # Metadata for model creation and analysis
@@ -237,14 +245,15 @@ def setup_dataloaders_cond(params, data):
         "dgdt_train": data["dgdt_train"],
         "temp_train": data["temp_train"],
         "sat_ratio_train": data["sat_ratio_train"],
-        "x_test": data["x_test"],
-        "m_test": data["m_test"],
-        "dgdt_test": data["dgdt_test"],
-        "temp_test": data["temp_test"],
-        "sat_ratio_test": data["sat_ratio_test"],
+        "x_validate": data["x_validate"],
+        "m_validate": data["m_validate"],
+        "dgdt_validate": data["dgdt_validate"],
+        "temp_validate": data["temp_validate"],
+        "sat_ratio_validate": data["sat_ratio_validate"],
+        "evaluation_split": "validate",
     }
 
-    return train_loader, test_loader, metadata
+    return train_loader, val_loader, metadata
 
 
 def setup_all_processes_dataloaders(params, path=du.DEFAULT_ALL_PROCESSES_PATH):
@@ -500,12 +509,16 @@ def train_and_eval(
             # Print component losses if they exist
             loss_components = [k for k in losses.keys() if k != 'total']
             if loss_components:
-                comp_str = " | ".join([f"{k}: {losses[k][epoch]:.2e}" for k in loss_components])
+                comp_str = " | ".join(
+                    f"{key} train/validation: {losses[key][epoch]:.2e}/"
+                    f"{val_losses[f'val_{key}'][epoch]:.2e}"
+                    for key in loss_components
+                )
                 print(f"  {comp_str}")
 
         # Optuna reporting
         if optuna_trial is not None:
-            optuna_trial.report(losses['total'][epoch], epoch)
+            optuna_trial.report(val_loss, epoch)
             if optuna_trial.should_prune():
                 import optuna
                 raise optuna.exceptions.TrialPruned()

@@ -1,6 +1,4 @@
-"""
-Evaluate trained coalescence models for various data and test sizes
-"""
+"""Evaluate trained coalescence models on explicitly named data sources."""
 
 import json
 import os
@@ -145,25 +143,29 @@ if __name__ == "__main__":
                 sample_time=np.arange(0, 61, 5),
                 m_scale=train_data["m_scale"],
             )
-            x_test = data["x_test"]
-            m_test = data["m_test"]
+            # ``open_mass_dataset`` creates a local train/test partition, but
+            # here the selected source determines the scientific meaning (for
+            # example validation, a later case, or RICO). Use neutral names so
+            # that local partitioning is not confused with the model test split.
+            x_eval = data["x_test"]
+            m_eval = data["m_test"]
             x_train = train_data["x_train"]
             m_train = train_data["m_train"]
             r_bins_edges = data["r_bins_edges"]
             dsd_time = data["dsd_time"]
 
-            # Tests
+            # Evaluation
             if model_type == "AR":
                 z_pred, z_data, x_pred = diagnostics.get_latent_trajectories_AR(
-                    3, model, dsd_time, x_test, m_test
+                    3, model, dsd_time, x_eval, m_eval
                 )
             else:
                 z_pred, z_data, x_pred = diagnostics.get_latent_trajectories_dzdt(
                     3,
                     model,
                     dsd_time,
-                    x_test,
-                    m_test,
+                    x_eval,
+                    m_eval,
                     x_train,
                     m_train,
                 )
@@ -172,17 +174,18 @@ if __name__ == "__main__":
                 test_wass,
                 test_wun,
                 test_mass_diff,
-            ) = diagnostics.get_performance_metrics(x_test, m_test, z_pred, x_pred)
+            ) = diagnostics.get_performance_metrics(x_eval, m_eval, z_pred, x_pred)
 
-            # plot full testset performance
+            # Plot performance for the selected source.
             fig = plotting.plot_full_testset_performance_pred(
                 test_kl, test_wass, test_mass_diff, dsd_time,
+                split_name=which_data,
             )
             fig.show()
 
-            # Plot quantiles from test set
+            # Plot quantiles from the selected source.
             tplt = [0, 5, -1]
             fig = plotting.plot_testset_quantiles_pred(
-                x_test, x_pred, test_wass, tplt, dsd_time, r_bins_edges
+                x_eval, x_pred, test_wass, tplt, dsd_time, r_bins_edges
             )
             fig.show()
