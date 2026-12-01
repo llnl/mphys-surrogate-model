@@ -17,7 +17,7 @@ DEFAULT_ALL_PROCESSES_PATH = (
     / "data"
     / "erf_data"
     / "congestus"
-    / "all_cases_all_processes_split.nc"
+    / "FILTERED_all_cases_all_processes_split.nc"
 )
 
 
@@ -219,6 +219,7 @@ def open_all_processes_dataset(
 ):
     """Open and prepare the combined, pre-split ERF process dataset."""
     with xr.open_dataset(path) as ds:
+        ds = ds.where(ds['sample_start_t'] >= 5400.0, drop=True)
         return prepare_all_processes_dataset(
             ds, M_scale, N_scale, coal_rate_scale, v_scale
         )
