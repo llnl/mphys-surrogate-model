@@ -320,7 +320,7 @@ class DeepDecoder(nn.Module):
         logh = logh.reshape(-1, self.n_latent + int(self.condition_on_number))
         xhat = self.stack(logh)
         xhat = xhat.reshape(B, -1, self.n_bins)
-        return self.sm(xhat) * mass # convert back to normalized PSD
+        return self.sm(xhat) * mass.unsqueeze(-1) # convert back to normalized PSD
 
 
 class NNWIAutoencoder(nn.Module):

@@ -81,7 +81,7 @@ class FFNNEncoder(torch.nn.Module):
 
 class FFNNDecoder(torch.nn.Module):
     def __init__(self, n_bins=64, n_latent=3, distribution=True,
-                 condition_on_number=False):
+                  condition_on_number=False, hidden_size=None, num_hidden_layers=3):
         """
         Pytorch model for the feed-forward neural network decoder part of an
         autoencoder. Used in multiple other models.
@@ -92,6 +92,10 @@ class FFNNDecoder(torch.nn.Module):
                              distribution (area under curve is 1) or
                              not normalized.
         :param condition_on_number: Include log(M/N) as a decoder input.
+        :param hidden_size: Width of every hidden layer. ``None`` preserves the
+                            historical expanding 1/8, 1/4, 1/2-bin architecture.
+        :param num_hidden_layers: Number of hidden layers when ``hidden_size``
+                                  is specified.
         """
         super(FFNNDecoder, self).__init__()
 
@@ -99,27 +103,21 @@ class FFNNDecoder(torch.nn.Module):
         self.n_latent = n_latent
         self.condition_on_number = condition_on_number
         decoder_input_dim = n_latent + int(condition_on_number)
-        self.layer1 = Linear(decoder_input_dim, int(n_bins / 8))
-        self.layer2 = Linear(int(n_bins / 8), int(n_bins / 4))
-        self.layer3 = Linear(int(n_bins / 4), int(n_bins / 2))
-        self.layer4 = Linear(int(n_bins / 2), n_bins)
-        self.activation1 = ReLU()
-        self.activation2 = ReLU()
-        self.activation3 = ReLU()
-        if distribution:
-            self.activation4 = Softmax(dim=-1)
+        if hidden_size is None:
+            hidden_dims = [int(n_bins / 8), int(n_bins / 4), int(n_bins / 2)]
         else:
-            self.activation4 = Sigmoid()
+            if int(hidden_size) <= 0 or int(num_hidden_layers) <= 0:
+                raise ValueError("hidden_size and num_hidden_layers must be positive")
+            hidden_dims = [int(hidden_size)] * int(num_hidden_layers)
+        dimensions = [decoder_input_dim, *hidden_dims, n_bins]
+        self.layers = nn.ModuleList(
+            Linear(in_features, out_features)
+            for in_features, out_features in zip(dimensions[:-1], dimensions[1:])
+        )
+        self.hidden_activations = nn.ModuleList(ReLU() for _ in hidden_dims)
+        self.output_activation = Softmax(dim=-1) if distribution else Sigmoid()
 
         self.apply(self.init_weights)
-
-        self.layers = [self.layer1, self.layer2, self.layer3, self.layer4]
-        self.act = [
-            self.activation1,
-            self.activation2,
-            self.activation3,
-            self.activation4,
-        ]
 
     def forward(self, z_with_mass):
         # Extract latent variables and mass
@@ -130,14 +128,10 @@ class FFNNDecoder(torch.nn.Module):
             z = torch.cat([z, z_with_mass[..., self.n_latent + 1 :]], dim=-1)
 
         # Decode to normalized DSD
-        x_norm = self.layer1(z)
-        x_norm = self.activation1(x_norm)
-        x_norm = self.layer2(x_norm)
-        x_norm = self.activation2(x_norm)
-        x_norm = self.layer3(x_norm)
-        x_norm = self.activation3(x_norm)
-        x_norm = self.layer4(x_norm)
-        x_norm = self.activation4(x_norm)
+        x_norm = z
+        for layer, activation in zip(self.layers[:-1], self.hidden_activations):
+            x_norm = activation(layer(x_norm))
+        x_norm = self.output_activation(self.layers[-1](x_norm))
 
         # Multiply by mass to get de-normalized DSD
         x = x_norm * mass

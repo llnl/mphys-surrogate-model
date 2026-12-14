@@ -14,6 +14,7 @@ dependencies = [
     "pysdm>=2.131",
     "pysdm-examples>=2.131",
     "pysindy>=2.0.0",
+    "pyyaml>=6.0.2",
     "scipy>=1.16.3",
     "torch>=2.9.1",
     "xarray>=2025.11.0",

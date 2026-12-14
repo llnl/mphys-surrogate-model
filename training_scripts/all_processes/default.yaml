@@ -1,0 +1,99 @@
+# Joint FFNN/NNWI warm-rain training configuration.
+run:
+  name: unified_all_processes
+  seed: 1
+  device: auto                 # auto, cpu, cuda, or mps
+  output_dir: trained_models/all_processes
+  save: true
+  plots: true
+  show_plots: false
+
+data:
+  path: data/erf_data/congestus/chk10800Patches200m.nc
+  split_seed: 1
+  validation_fraction: 0.2
+  test_fraction: 0.2
+  batch_size: 256
+  eval_batch_size: 1024
+  num_workers: 0
+  M_scale: 1.0e-3
+  N_scale: 1.0e6
+  coal_rate_scale: 0.0016666666666666668
+  v_scale: 1.0
+
+model:
+  ffnn:
+    latent_dim: 3
+    decoder_hidden_size: 128
+    decoder_num_layers: 3
+  nnwi:
+    latent_dim: 3
+    decoder_type: nwi_deep
+    hidden_size: 128
+    num_blocks: 3
+    number_aware: true
+    standardize_lmn: true
+  coalescence:
+    type: sindy
+    poly_order: 2
+  sedimentation:
+    type: nn_dzdt
+    layer_size: [128, 128, 128]
+
+loss:
+  tol: 1.0e-8
+  condensation_target: theory  # theory or erf
+  condensation_form: eulerian
+  condensation_scheme: central
+
+# A stage can use any subset of the named weights below. Unspecified terms are zero.
+stages:
+  - name: reconstruction
+    epochs: 50
+    learning_rate: 1.0e-3
+    weight_decay: 1.0e-4
+    patience: 15
+    weights:
+      ff_recon: 1.0
+      nnwi_recon: 1.0
+      number_recon: 0.05
+  - name: dynamics
+    epochs: 75
+    learning_rate: 5.0e-4
+    weight_decay: 1.0e-4
+    patience: 20
+    weights:
+      ff_recon: 0.2
+      nnwi_recon: 0.2
+      number_recon: 0.05
+      coal_latent: 1.0
+      coal_bin: 1.0
+      sed_latent: 1.0
+      sed_bin: 1.0
+      sed_nonnegative: 0.1
+      cond_bin: 1.0e5
+  - name: commutative_finetune
+    epochs: 50
+    learning_rate: 1.0e-4
+    weight_decay: 1.0e-5
+    patience: 20
+    weights:
+      ff_recon: 0.2
+      nnwi_recon: 0.2
+      number_recon: 0.0
+      recon_agreement: 1.0
+      coal_latent: 1.0
+      coal_bin: 1.0
+      sed_latent: 1.0
+      sed_bin: 1.0
+      sed_nonnegative: 0.1
+      cond_bin: 1.0e5
+
+diagnostics:
+  n_samples: 5
+  max_scatter_samples: 2000
+  coalescence_duration_seconds: 300
+  coalescence_dt_seconds: 30
+  coalescence_plot_interval_seconds: 60
+  dpi: 150
+

@@ -210,16 +210,103 @@ def prepare_all_processes_dataset(
     return {"datasets": datasets, "arrays": all_arrays, "metadata": metadata}
 
 
+def prepare_patch_process_dataset(
+    ds,
+    M_scale=DEFAULT_M_SCALE,
+    N_scale=DEFAULT_N_SCALE,
+    coal_rate_scale=DEFAULT_COAL_RATE_SCALE,
+    v_scale=DEFAULT_V_SCALE,
+    split_seed=1,
+    validation_fraction=0.2,
+    test_fraction=0.2,
+):
+    """Adapt the first timestamp of an ERF patch file to the combined schema.
+
+    The locations at ``t=0`` are randomly assigned to train, validation, and
+    test splits using ``split_seed``. These patch files do not contain an ERF
+    condensation tendency; a zero field is supplied to keep batches uniform,
+    while metadata records that only the theoretical target is available.
+    """
+    required = {
+        "dmdlnr", "dndlnr", "dgdt_coal_mass", "vt_mass_flux", "temp", "rh",
+        "rbin_l", "rbin_r",
+    }
+    missing = required.difference(ds.variables)
+    if missing:
+        raise ValueError(f"Patch dataset is missing required variables: {sorted(missing)}")
+    if not 0 < validation_fraction < 1 or not 0 < test_fraction < 1:
+        raise ValueError("validation_fraction and test_fraction must be between zero and one")
+    if validation_fraction + test_fraction >= 1:
+        raise ValueError("validation_fraction + test_fraction must be less than one")
+
+    if ds.sizes["t"] == 0:
+        raise ValueError("Patch dataset contains no timestamps")
+    selected_time = ds["t"].values[0]
+    next_time = ds["t"].values[1] if ds.sizes["t"] > 1 else None
+    next_dmdlnr = (
+        ds["dmdlnr"].isel(t=1).transpose("loc", "bin").to_numpy()
+        if next_time is not None else None
+    )
+    ds = ds.isel(t=0, drop=True)
+    n_locations = ds.sizes["loc"]
+    rng = np.random.default_rng(split_seed)
+    shuffled = rng.permutation(n_locations)
+    n_test = max(1, round(test_fraction * n_locations))
+    n_validate = max(1, round(validation_fraction * n_locations))
+    location_labels = np.full(n_locations, "train", dtype="U8")
+    location_labels[shuffled[:n_test]] = "test"
+    location_labels[shuffled[n_test:n_test + n_validate]] = "validate"
+
+    adapted = xr.Dataset(
+        {
+            "dmdlnr": ds["dmdlnr"].transpose("loc", "bin").rename(loc="sample"),
+            "dndlnr": ds["dndlnr"].transpose("loc", "bin").rename(loc="sample"),
+            "dgdt_coal": ds["dgdt_coal_mass"].transpose("loc", "bin").rename(loc="sample"),
+            "vt_mass_flux": ds["vt_mass_flux"].transpose("loc", "bin").rename(loc="sample"),
+            "temp": ds["temp"].rename(loc="sample"),
+            "rh": ds["rh"].rename(loc="sample"),
+            "rbin_l": ds["rbin_l"],
+            "rbin_r": ds["rbin_r"],
+        }
+    ).transpose("sample", "bin", missing_dims="ignore")
+    adapted["split"] = ("sample", location_labels)
+    adapted["dgdt_cond"] = xr.zeros_like(adapted["dgdt_coal"])
+    result = prepare_all_processes_dataset(
+        adapted, M_scale, N_scale, coal_rate_scale, v_scale
+    )
+    result["metadata"]["source_schema"] = "erf_patch"
+    result["metadata"]["available_condensation_targets"] = ["theory"]
+    result["metadata"]["split_by"] = "random_location"
+    result["metadata"]["split_seed"] = int(split_seed)
+    result["metadata"]["selected_patch_time"] = selected_time
+    result["metadata"]["next_patch_time"] = next_time
+    if next_dmdlnr is not None:
+        # Diagnostic-only physical spectra. AllProcessesDataset ignores fields
+        # outside _tensor_fields, so these never enter a training batch.
+        for arrays in result["arrays"].values():
+            arrays["next_dmdlnr"] = next_dmdlnr[arrays["sample_index"]].astype(np.float32)
+    return result
+
+
 def open_all_processes_dataset(
     path=DEFAULT_ALL_PROCESSES_PATH,
     M_scale=DEFAULT_M_SCALE,
     N_scale=DEFAULT_N_SCALE,
     coal_rate_scale=DEFAULT_COAL_RATE_SCALE,
     v_scale=DEFAULT_V_SCALE,
+    split_seed=1,
+    validation_fraction=0.2,
+    test_fraction=0.2,
 ):
-    """Open and prepare the combined, pre-split ERF process dataset."""
+    """Open either the combined pre-split data or an ERF patch process file."""
     with xr.open_dataset(path) as ds:
-        ds = ds.where(ds['sample_start_t'] >= 5400.0, drop=True)
+        if "split" not in ds and {"loc", "t"}.issubset(ds.dims):
+            return prepare_patch_process_dataset(
+                ds, M_scale, N_scale, coal_rate_scale, v_scale,
+                split_seed, validation_fraction, test_fraction,
+            )
+        if "sample_start_t" in ds:
+            ds = ds.where(ds["sample_start_t"] >= 5400.0, drop=True)
         return prepare_all_processes_dataset(
             ds, M_scale, N_scale, coal_rate_scale, v_scale
         )

@@ -257,6 +257,8 @@ def create_decoder(decoder_type, n_bins, n_latent, params):
             n_latent=n_latent,
             distribution=True,
             condition_on_number=params.get("number_aware", False),
+            hidden_size=params.get("decoder_hidden_size"),
+            num_hidden_layers=params.get("decoder_num_layers", 3),
         )
     elif decoder_type in ["nwi_simple", "nwi_deep"]:
         hidden_size = params.get("hidden_size", 128)

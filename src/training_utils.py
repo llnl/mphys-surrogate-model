@@ -271,6 +271,9 @@ def setup_all_processes_dataloaders(params, path=du.DEFAULT_ALL_PROCESSES_PATH):
             "coal_rate_scale", du.DEFAULT_COAL_RATE_SCALE
         ),
         v_scale=params.get("v_scale", du.DEFAULT_V_SCALE),
+        split_seed=params.get("split_seed", 1),
+        validation_fraction=params.get("validation_fraction", 0.2),
+        test_fraction=params.get("test_fraction", 0.2),
     )
     if params.get("number_aware", False) and params.get("standardize_lmn", True):
         print(
