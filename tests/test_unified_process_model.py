@@ -80,3 +80,33 @@ def test_every_unified_loss_has_finite_gradients():
     assert gradients
     assert all(torch.isfinite(gradient).all() for gradient in gradients)
 
+
+def test_coalescence_only_model_does_not_require_nnwi():
+    cfg = config()
+    del cfg["model"]["nnwi"]
+    del cfg["model"]["sedimentation"]
+    model = UnifiedProcessModel(cfg, 8)
+    weights = {"ff_recon": 1, "coal_latent": 1, "coal_bin": 10}
+    loss, weighted, raw = compute_unified_loss(model, batch(), cfg, "cpu", weights)
+    assert model.nnwi is None
+    assert model.sedimentation is None
+    assert set(raw) == set(weights)
+    assert set(weighted) == {"total", *weights}
+    assert torch.isfinite(loss)
+    loss.backward()
+
+
+def test_nnwi_only_model_does_not_require_ffnn():
+    cfg = config()
+    del cfg["model"]["ffnn"]
+    del cfg["model"]["coalescence"]
+    model = UnifiedProcessModel(cfg, 8)
+    weights = {"nnwi_recon": 1, "sed_latent": .1, "sed_bin": 10}
+    loss, weighted, raw = compute_unified_loss(model, batch(), cfg, "cpu", weights)
+    assert model.ffnn is None
+    assert model.coalescence is None
+    assert set(raw) == set(weights)
+    assert set(weighted) == {"total", *weights}
+    assert torch.isfinite(loss)
+    loss.backward()
+

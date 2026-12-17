@@ -7,10 +7,10 @@ This trainer jointly learns:
 - analytic condensation projected through NNWI space; and
 - a learned sedimentation operator in NNWI space.
 
-The default configuration currently uses `chk10800Patches200m.nc`. Only its
-first timestamp is used, and the resulting locations are randomly assigned to
-train/validation/test sets using `data.split_seed`. Condensation uses the
-theoretical target because this source does not contain `dgdt_cond`.
+The default configuration uses `all_processes_split_v2.nc`, applies its boolean
+`filter`, and preserves its supplied train/validation/test labels. The source
+field `dgdt_coal_mass` is mapped to the model's `dgdt_coal` name. Condensation
+uses the theoretical target because this source does not contain `dgdt_cond`.
 
 Run the default staged configuration from the repository root:
 
@@ -18,6 +18,32 @@ Run the default staged configuration from the repository root:
 python training_scripts/all_processes/train_unified.py \
   --config training_scripts/all_processes/default.yaml
 ```
+
+Process-specific configurations use only the representation and operators needed
+for their active losses:
+
+```bash
+# FFNN reconstruction and learned coalescence
+python training_scripts/all_processes/train_unified.py \
+  --config training_scripts/all_processes/coalescence_only.yaml
+
+# NNWI reconstruction and analytic condensation consistency
+python training_scripts/all_processes/train_unified.py \
+  --config training_scripts/all_processes/condensation_only.yaml
+
+# NNWI reconstruction and learned sedimentation
+python training_scripts/all_processes/train_unified.py \
+  --config training_scripts/all_processes/sedimentation_only.yaml
+
+# Shared NNWI representation for condensation and sedimentation
+python training_scripts/all_processes/train_unified.py \
+  --config training_scripts/all_processes/condensation_sedimentation.yaml
+```
+
+Condensation does not have a separately learned dynamics network: its analytic
+NNWI-space tendency is projected through the decoder and supervised by
+`cond_bin`. Sedimentation uses the learned `sed_latent` and decoder-JVP
+`sed_bin` losses.
 
 Use `--smoke-test` to run one epoch per stage. The YAML stage weights make it
 possible to pretrain reconstruction, add latent dynamics, and finally fine-tune
@@ -27,4 +53,5 @@ the held-out test split is evaluated only after all stages finish.
 The output directory contains the resolved configuration, checkpoint, raw and
 weighted test metrics, CSV/JSON histories, training curves, FFNN/NNWI
 reconstructions, process projections, NNWI weight functions, an FFNN
-coalescence rollout, and held-out process-error distributions.
+coalescence rollout, held-out process-error distributions, and a 4×3 latent
+tendency parity figure with per-coordinate R² diagnostics.

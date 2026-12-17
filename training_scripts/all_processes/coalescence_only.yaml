@@ -1,0 +1,51 @@
+# FFNN coalescence-only training configuration.
+run:
+  name: coalescence_only
+  seed: 1
+  device: auto                 # auto, cpu, cuda, or mps
+  output_dir: trained_models/all_processes
+  save: true
+  plots: true
+  show_plots: false
+
+data:
+  path: data/erf_data/congestus/all_processes_split_v2.nc
+  batch_size: 128
+  eval_batch_size: 1024
+  num_workers: 0
+  M_scale: 5e-4
+  N_scale: 1.0e8
+  coal_rate_scale: 5e-4
+  v_scale: 1.0
+
+model:
+  ffnn:
+    latent_dim: 3
+    decoder_hidden_size: 128
+    decoder_num_layers: 3
+  coalescence:
+    type: sindy
+    poly_order: 3
+loss:
+  tol: 1.0e-8
+
+# A stage can use any subset of the named weights below. Unspecified terms are zero.
+stages:
+  - name: all
+    epochs: 500
+    learning_rate: 1e-3
+    weight_decay: 5.0e-4
+    patience: 20
+    weights:
+      ff_recon: 1.0
+      coal_latent: 1e1
+      coal_bin: 1e0
+
+diagnostics:
+  n_samples: 5
+  max_scatter_samples: 2000
+  coalescence_duration_seconds: 300
+  coalescence_dt_seconds: 30
+  coalescence_plot_interval_seconds: 60
+  dpi: 150
+

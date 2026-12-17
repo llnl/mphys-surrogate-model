@@ -22,41 +22,55 @@ class UnifiedProcessModel(nn.Module):
 
     def __init__(self, params, n_bins):
         super().__init__()
-        ff = params["model"]["ffnn"]
-        nw = params["model"]["nnwi"]
-        coal = params["model"]["coalescence"]
-        sed = params["model"]["sedimentation"]
+        ff = params["model"].get("ffnn")
+        nw = params["model"].get("nnwi")
+        coal = params["model"].get("coalescence")
+        sed = params["model"].get("sedimentation")
 
-        ff_params = {**params["physical"], **ff, "process": "coalescence"}
-        nw_params = {
-            **params["physical"],
-            **nw,
-            "process": "condensation",
-            "number_aware": nw.get("number_aware", True),
-        }
-        self.ffnn = model_factory.create_model("ffnn", "ffnn", "none", ff_params, n_bins)
-        self.nnwi = model_factory.create_model(
-            "nwi", nw.get("decoder_type", "nwi_deep"), "none", nw_params, n_bins
-        )
-        self.coalescence = model_factory.create_dynamics(
-            coal.get("type", "nn_dzdt"), ff["latent_dim"],
-            {**coal, "process": "coalescence", "number_aware": False},
-        )
-        self.sedimentation = model_factory.create_dynamics(
-            sed.get("type", "nn_dzdt"), nw["latent_dim"],
-            {**sed, "process": "sedimentation", "number_aware": nw_params["number_aware"]},
-        )
+        self.ffnn = None
+        self.coalescence = None
+        self.nnwi = None
+        self.sedimentation = None
+        if ff is not None:
+            ff_params = {**params["physical"], **ff, "process": "coalescence"}
+            self.ffnn = model_factory.create_model(
+                "ffnn", "ffnn", "none", ff_params, n_bins
+            )
+            if coal is not None:
+                self.coalescence = model_factory.create_dynamics(
+                    coal.get("type", "nn_dzdt"), ff["latent_dim"],
+                    {**coal, "process": "coalescence", "number_aware": False},
+                )
+        if nw is not None:
+            nw_params = {
+                **params["physical"],
+                **nw,
+                "process": "condensation",
+                "number_aware": nw.get("number_aware", True),
+            }
+            self.nnwi = model_factory.create_model(
+                "nwi", nw.get("decoder_type", "nwi_deep"), "none", nw_params, n_bins
+            )
+            if sed is not None:
+                self.sedimentation = model_factory.create_dynamics(
+                    sed.get("type", "nn_dzdt"), nw["latent_dim"],
+                    {**sed, "process": "sedimentation", "number_aware": nw_params["number_aware"]},
+                )
 
     @staticmethod
     def mass_state(batch):
         return batch["mass_dsd"].unsqueeze(1) * batch["M"].reshape(-1, 1, 1)
 
     def encode_nnwi(self, x, number):
+        if self.nnwi is None:
+            raise RuntimeError("The model has no NNWI component")
         if self.nnwi.number_aware:
             return self.nnwi.encode_with_number(x, number.reshape(-1, 1))
         return self.nnwi.encoder(x)
 
     def decode_nnwi(self, z):
+        if self.nnwi is None:
+            raise RuntimeError("The model has no NNWI component")
         return self.nnwi.decode_mass(z) if self.nnwi.number_aware else self.nnwi.decoder(z)
 
 
@@ -86,12 +100,18 @@ def compute_unified_loss(model, batch, params, device, weights):
 
     active = lambda *names: any(float(weights.get(name, 0.0)) != 0.0 for name in names)
 
-    # Reconstructions in both representations.
-    z_ff = model.ffnn.encoder(x)
-    recon_ff = model.ffnn.decoder(z_ff)
-    z_nw = model.encode_nnwi(x, batch["N"])
-    recon_nw = model.decode_nnwi(z_nw)
     raw = {}
+    needs_ff = active("ff_recon", "recon_agreement", "coal_latent", "coal_bin")
+    needs_nw = active(
+        "nnwi_recon", "number_recon", "recon_agreement", "sed_latent",
+        "sed_bin", "sed_nonnegative", "cond_bin",
+    )
+    z_ff = model.ffnn.encoder(x) if needs_ff else None
+    recon_ff = model.ffnn.decoder(z_ff) if active("ff_recon", "recon_agreement") else None
+    z_nw = model.encode_nnwi(x, batch["N"]) if needs_nw else None
+    recon_nw = model.decode_nnwi(z_nw) if active(
+        "nnwi_recon", "number_recon", "recon_agreement", "cond_bin"
+    ) else None
     if active("ff_recon"):
         raw["ff_recon"] = spectrum_kl(recon_ff, batch["mass_dsd"].unsqueeze(1), tol)
     if active("nnwi_recon"):
@@ -99,7 +119,7 @@ def compute_unified_loss(model, batch, params, device, weights):
     if active("recon_agreement"):
         raw["recon_agreement"] = spectrum_kl(recon_ff, recon_nw.detach(), tol) \
             + spectrum_kl(recon_nw, recon_ff.detach(), tol)
-    if model.nnwi.number_aware and active("number_recon"):
+    if active("number_recon") and model.nnwi.number_aware:
         _, raw["number_recon"] = number_reconstruction_losses(
             model.nnwi, recon_nw, batch["number_dsd"].unsqueeze(1), tol
         )

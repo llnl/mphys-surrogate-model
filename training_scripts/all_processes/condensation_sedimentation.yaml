@@ -1,0 +1,62 @@
+# Joint NNWI condensation and sedimentation training configuration.
+run:
+  name: condensation_sedimentation
+  seed: 1
+  device: auto
+  output_dir: trained_models/all_processes
+  save: true
+  plots: true
+  show_plots: false
+
+data:
+  path: data/erf_data/congestus/all_processes_split_v2.nc
+  batch_size: 256
+  eval_batch_size: 1024
+  num_workers: 0
+  M_scale: 1.0e-3
+  N_scale: 1.0e6
+  coal_rate_scale: 0.0016666666666666668  # Shared schema; unused by this model.
+  v_scale: 1.0
+
+model:
+  nnwi:
+    latent_dim: 5
+    decoder_type: nwi_deep
+    hidden_size: 128
+    num_blocks: 3
+    number_aware: false
+    standardize_lmn: true
+  sedimentation:
+    type: nn_dzdt
+    layer_size: [128, 128, 128]
+
+loss:
+  tol: 1.0e-8
+  condensation_target: theory
+  condensation_form: eulerian
+  condensation_scheme: central
+
+stages:
+  - name: reconstruction
+    epochs: 10
+    learning_rate: 1.0e-3
+    weight_decay: 1.0e-4
+    patience: 15
+    weights:
+      nnwi_recon: 1.0
+  - name: condensation_sedimentation
+    epochs: 20
+    learning_rate: 5.0e-4
+    weight_decay: 1.0e-4
+    patience: 20
+    weights:
+      nnwi_recon: 1.0
+      cond_bin: 1.0e5
+      sed_latent: 1.0e-1
+      sed_bin: 1.0e1
+      sed_nonnegative: 1.0
+
+diagnostics:
+  n_samples: 5
+  max_scatter_samples: 2000
+  dpi: 150

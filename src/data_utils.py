@@ -17,7 +17,7 @@ DEFAULT_ALL_PROCESSES_PATH = (
     / "data"
     / "erf_data"
     / "congestus"
-    / "FILTERED_all_cases_all_processes_split.nc"
+    / "all_processes_split_v2.nc"
 )
 
 
@@ -288,6 +288,25 @@ def prepare_patch_process_dataset(
     return result
 
 
+def adapt_all_processes_v2(ds):
+    """Map the v2 pre-split dataset names onto the unified training schema."""
+    filter_applied = "filter" in ds
+    if filter_applied:
+        ds = ds.where(ds["filter"], drop=True)
+    aliases = {
+        "dgdt_coal_mass": "dgdt_coal",
+    }
+    for source, destination in aliases.items():
+        if destination not in ds and source in ds:
+            ds = ds.rename({source: destination})
+    if "dgdt_cond" not in ds:
+        # The v2 source has thermodynamics but no diagnosed ERF condensation
+        # tendency. Keep batches uniform; only the theoretical target is valid.
+        ds["dgdt_cond"] = xr.zeros_like(ds["dgdt_coal"])
+    ds.attrs["unified_filter_applied"] = filter_applied
+    return ds
+
+
 def open_all_processes_dataset(
     path=DEFAULT_ALL_PROCESSES_PATH,
     M_scale=DEFAULT_M_SCALE,
@@ -305,11 +324,23 @@ def open_all_processes_dataset(
                 ds, M_scale, N_scale, coal_rate_scale, v_scale,
                 split_seed, validation_fraction, test_fraction,
             )
-        if "sample_start_t" in ds:
+        is_v2 = "dgdt_coal_mass" in ds and "split" in ds
+        if is_v2:
+            ds = adapt_all_processes_v2(ds)
+        elif "sample_start_t" in ds:
             ds = ds.where(ds["sample_start_t"] >= 5400.0, drop=True)
-        return prepare_all_processes_dataset(
+        result = prepare_all_processes_dataset(
             ds, M_scale, N_scale, coal_rate_scale, v_scale
         )
+        if is_v2:
+            result["metadata"].update(
+                {
+                    "source_schema": "all_processes_v2",
+                    "available_condensation_targets": ["theory"],
+                    "filter_applied": bool(ds.attrs.get("unified_filter_applied", False)),
+                }
+            )
+        return result
 
 
 def denormalize_all_processes(data, metadata):
