@@ -45,6 +45,10 @@ NNWI-space tendency is projected through the decoder and supervised by
 `cond_bin`. Sedimentation uses the learned `sed_latent` and decoder-JVP
 `sed_bin` losses.
 
+`model.nnwi.encoder_init: diverse` initializes NNWI logits with deterministic
+small-radius, large-radius, and center-weighted profiles. The default remains
+`random` for compatibility with older configurations and checkpoints.
+
 Use `--smoke-test` to run one epoch per stage. The YAML stage weights make it
 possible to pretrain reconstruction, add latent dynamics, and finally fine-tune
 the physical-space commutative losses. Validation selects each stage checkpoint;

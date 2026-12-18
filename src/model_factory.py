@@ -228,7 +228,13 @@ def create_encoder(encoder_type, n_bins, n_latent, params):
     if encoder_type == "ffnn":
         return encoder_cls(n_bins=n_bins, n_latent=n_latent)
     elif encoder_type == "nwi":
-        return encoder_cls(n_bins=n_bins, n_latent=n_latent)
+        return encoder_cls(
+            n_bins=n_bins,
+            n_latent=n_latent,
+            # Keep legacy configs/checkpoints on their historical random
+            # initialization. New experiments opt into deterministic profiles.
+            init=params.get("encoder_init", "random"),
+        )
     else:
         raise NotImplementedError(f"Encoder type {encoder_type} not yet implemented")
 

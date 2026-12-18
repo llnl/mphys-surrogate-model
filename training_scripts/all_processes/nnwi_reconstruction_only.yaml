@@ -1,0 +1,45 @@
+# NNWI mass-spectrum reconstruction-only training configuration.
+run:
+  name: nnwi_reconstruction_only
+  seed: 1
+  device: auto
+  output_dir: trained_models/all_processes
+  save: true
+  plots: true
+  show_plots: false
+
+data:
+  path: data/erf_data/congestus/all_processes_split_v2.nc
+  batch_size: 128
+  eval_batch_size: 1024
+  num_workers: 0
+  M_scale: 5.0e-4
+  N_scale: 1.0e8
+
+model:
+  nnwi:
+    latent_dim: 3
+    encoder_init: diverse
+    decoder_type: nwi_deep
+    hidden_size: 128
+    num_blocks: 3
+    number_aware: false
+    standardize_lmn: true
+
+loss:
+  tol: 1.0e-8
+
+stages:
+  - name: reconstruction
+    epochs: 50
+    learning_rate: 1.0e-4
+    weight_decay: 1.0e-5
+    patience: 15
+    lr_patience: 5
+    weights:
+      nnwi_recon: 1.0
+
+diagnostics:
+  n_samples: 5
+  max_scatter_samples: 2000
+  dpi: 150

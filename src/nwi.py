@@ -166,8 +166,9 @@ class NNWF(nn.Module):
     :param nodes: Number of nodes in the hidden layer, defaults to 16
     :type nodes: int, optional
     """
-    def __init__(self, in_features=64, nodes=16):
+    def __init__(self, in_features=64, nodes=16, profile_index=None):
         super().__init__()
+        self.profile_index = profile_index
         self.stack = nn.Sequential(
             nn.Linear(1, nodes),
             ResBlock(num_features=nodes),
@@ -177,8 +178,37 @@ class NNWF(nn.Module):
             "log_bin_mass",
             torch.linspace(-1, 1, in_features)[:, None]
         )
+        self.register_buffer(
+            "initial_profile",
+            self.profile(self.log_bin_mass),
+            persistent=False,
+        )
+        # Start exactly from the prescribed smooth profile while retaining a
+        # flexible residual network. Once the final layer moves away from zero,
+        # gradients also reach all preceding residual-network layers.
+        if profile_index is not None:
+            nn.init.zeros_(self.stack[-1].weight)
+            nn.init.zeros_(self.stack[-1].bias)
         self.in_features = 1
         self.out_features = 1
+
+    @staticmethod
+    def _initial_profile(x, profile_index):
+        """Return deterministic, complementary logits on normalized log radius."""
+        if profile_index is None:
+            return torch.zeros_like(x)
+        profiles = (
+            -x,                    # emphasize small droplets
+            x,                     # emphasize large droplets
+            -2.0 * x.square(),     # emphasize intermediate droplets
+            2.0 * x.square(),      # emphasize both tails
+            torch.sin(torch.pi * x),
+            torch.cos(torch.pi * x),
+        )
+        return profiles[profile_index % len(profiles)]
+
+    def profile(self, coordinates):
+        return self._initial_profile(coordinates, self.profile_index)
 
     def forward(self):
         """Forward pass through the weight function network.
@@ -186,7 +216,7 @@ class NNWF(nn.Module):
         :return: Weight function values for each bin
         :rtype: torch.Tensor
         """
-        return self.stack(self.log_bin_mass) # note: exp moved to LinearEncoder softmax
+        return self.initial_profile + self.stack(self.log_bin_mass)
 
 
 class LinearEncoder(nn.Module):
@@ -204,11 +234,19 @@ class LinearEncoder(nn.Module):
     :type type: str, optional
     """
     # in this version, ln(W) = NNWF(in_features=n_bins)
-    def __init__(self, n_bins=64, n_latent=3, type="fnM"):
+    def __init__(self, n_bins=64, n_latent=3, type="fnM", init="random"):
         super().__init__()
         self.n_bins = n_bins
         if type == "fnM":
-            self.wfs = nn.ModuleList([NNWF(in_features=n_bins) for i in range(n_latent)])
+            if init not in ("diverse", "random"):
+                raise ValueError("NWI initialization must be 'diverse' or 'random'")
+            self.wfs = nn.ModuleList([
+                NNWF(
+                    in_features=n_bins,
+                    profile_index=i if init == "diverse" else None,
+                )
+                for i in range(n_latent)
+            ])
         elif type == "simple":
             self.wfs = nn.Parameter(torch.rand(n_bins, n_latent))
         else:

@@ -13,14 +13,13 @@ data:
   batch_size: 256
   eval_batch_size: 1024
   num_workers: 0
-  M_scale: 1.0e-3
-  N_scale: 1.0e6
-  coal_rate_scale: 0.0016666666666666668  # Shared schema; unused by this model.
+  M_scale: 5.0e-4
+  N_scale: 1.0e8
   v_scale: 1.0
 
 model:
   nnwi:
-    latent_dim: 5
+    latent_dim: 3
     decoder_type: nwi_deep
     hidden_size: 128
     num_blocks: 3
@@ -34,23 +33,23 @@ loss:
   tol: 1.0e-8
 
 stages:
-  - name: reconstruction
-    epochs: 10
-    learning_rate: 1.0e-3
-    weight_decay: 1.0e-4
-    patience: 15
-    weights:
-      nnwi_recon: 1.0
+#  - name: reconstruction
+#    epochs: 0
+#    learning_rate: 1.0e-3
+#    weight_decay: 5.0e-4
+#    patience: 15
+#    weights:
+#      nnwi_recon: 1.0
   - name: sedimentation
-    epochs: 20
+    epochs: 50
     learning_rate: 5.0e-4
-    weight_decay: 1.0e-4
+    weight_decay: 2.0e-4
     patience: 20
     weights:
       nnwi_recon: 1.0
       sed_latent: 1.0e-1
       sed_bin: 1.0e1
-      sed_nonnegative: 1.0
+      sed_nonnegative: 1.0e-1
 
 diagnostics:
   n_samples: 5

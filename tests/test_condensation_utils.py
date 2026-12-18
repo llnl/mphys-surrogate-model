@@ -142,6 +142,42 @@ def test_encoded_eulerian_target_matches_prefactor_projection():
     np.testing.assert_allclose(enc.numpy(), (d_lag / 3) @ P.T, rtol=2e-2)
 
 
+def test_nwi_prefactor_is_differentiable_with_respect_to_weight_networks():
+    model = model_factory.create_model(
+        "nwi", "nwi_simple", "none",
+        {"latent_dim": 3, "process": "condensation"}, N_BINS,
+    )
+    prefactor = compute_nwi_prefactor(model.encoder)
+    loss = prefactor[:-1].square().mean()
+    loss.backward()
+    gradients = [
+        parameter.grad
+        for parameter in model.encoder.parameters()
+        if parameter.grad is not None
+    ]
+    assert gradients
+    assert all(torch.isfinite(gradient).all() for gradient in gradients)
+    assert any(torch.count_nonzero(gradient) for gradient in gradients)
+
+
+def test_diverse_nwi_initialization_is_deterministic_and_distinct():
+    torch.manual_seed(1)
+    first = model_factory.create_model(
+        "nwi", "nwi_simple", "none",
+        {"latent_dim": 3, "process": "condensation", "encoder_init": "diverse"}, N_BINS,
+    )
+    torch.manual_seed(999)
+    second = model_factory.create_model(
+        "nwi", "nwi_simple", "none",
+        {"latent_dim": 3, "process": "condensation", "encoder_init": "diverse"}, N_BINS,
+    )
+    first_weights = first.encoder.wf_mat()[:, :-1]
+    second_weights = second.encoder.wf_mat()[:, :-1]
+    torch.testing.assert_close(first_weights, second_weights)
+    correlations = torch.corrcoef(first_weights.T)
+    assert torch.max(torch.abs(correlations - torch.eye(3))) < 0.95
+
+
 def test_theory_target_consistent_with_latent_projection():
     """Encoding the (fixed) theoretical tendency should agree with compute_dhdt,
     which is the same equation integrated by parts against the weight functions.

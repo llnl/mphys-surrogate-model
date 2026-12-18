@@ -25,7 +25,7 @@ model:
     decoder_num_layers: 3
   coalescence:
     type: sindy
-    poly_order: 3
+    poly_order: 2
 loss:
   tol: 1.0e-8
 
@@ -38,8 +38,8 @@ stages:
     patience: 20
     weights:
       ff_recon: 1.0
-      coal_latent: 1e1
-      coal_bin: 1e0
+      coal_latent: 1e2
+      coal_bin: 1e1
 
 diagnostics:
   n_samples: 5
