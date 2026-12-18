@@ -32,8 +32,30 @@ from src.condensation_utils import (  # noqa: E402
     drdt,
     eulerian_from_lagrangian,
 )
+from src.recon_condensation_losses import _condensation_tendency_loss  # noqa: E402
 
 N_BINS = 64
+
+
+def test_condensation_huber_loss_limits_outlier_influence():
+    prediction = torch.tensor([0.0, 1.0], requires_grad=True)
+    target = torch.zeros_like(prediction)
+    huber = _condensation_tendency_loss(
+        prediction, target, {"cond_loss": "huber", "cond_huber_delta": 0.1}
+    )
+    mse = _condensation_tendency_loss(prediction, target, {"cond_loss": "mse"})
+    assert huber < mse
+    huber.backward()
+    assert torch.isfinite(prediction.grad).all()
+    assert prediction.grad[-1].abs() <= 0.1
+
+
+def test_condensation_huber_delta_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        _condensation_tendency_loss(
+            torch.zeros(1), torch.zeros(1),
+            {"cond_loss": "huber", "cond_huber_delta": 0.0},
+        )
 EDGES = np.geomspace(1e-6, 5e-3, N_BINS + 1)
 CENTERS = np.sqrt(EDGES[:-1] * EDGES[1:])
 DLNR = np.log(EDGES[1] / EDGES[0])

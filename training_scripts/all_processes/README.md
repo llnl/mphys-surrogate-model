@@ -49,6 +49,16 @@ NNWI-space tendency is projected through the decoder and supervised by
 small-radius, large-radius, and center-weighted profiles. The default remains
 `random` for compatibility with older configurations and checkpoints.
 
+Stage-level `weight_decay` is applied to all trainable components except the
+NNWI encoder. Its weight-function residual networks always use zero weight
+decay, allowing them to adapt without being pulled back toward their initial
+profiles.
+
+Condensation supports `loss.condensation_loss: mse` (the default) or `huber`.
+For Huber, `loss.condensation_huber_delta` sets the transition in normalized
+bin-tendency units. The condensation-only configuration uses `1.0e-3` to cap
+the influence of rare extreme tendency residuals.
+
 Use `--smoke-test` to run one epoch per stage. The YAML stage weights make it
 possible to pretrain reconstruction, add latent dynamics, and finally fine-tune
 the physical-space commutative losses. Validation selects each stage checkpoint;

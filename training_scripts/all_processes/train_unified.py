@@ -47,6 +47,11 @@ def load_config(path):
         raise ValueError(f"Configuration is missing sections: {sorted(missing)}")
     if not cfg["stages"]:
         raise ValueError("At least one training stage is required")
+    condensation_loss = cfg["loss"].get("condensation_loss", "mse")
+    if condensation_loss not in ("mse", "huber"):
+        raise ValueError("loss.condensation_loss must be 'mse' or 'huber'")
+    if float(cfg["loss"].get("condensation_huber_delta", 1.0e-3)) <= 0.0:
+        raise ValueError("loss.condensation_huber_delta must be positive")
     for stage in cfg["stages"]:
         unknown = set(stage.get("weights", {})).difference(LOSS_NAMES)
         if unknown:
@@ -170,15 +175,45 @@ def run_epoch(model, loader, cfg, weights, device, optimizer=None):
             {k: v / count for k, v in raw_sums.items()})
 
 
+def create_stage_optimizer(model, stage):
+    """Create AdamW groups while exempting the NNWI encoder from weight decay."""
+    learning_rate = float(stage["learning_rate"])
+    weight_decay = float(stage.get("weight_decay", 0.0))
+    nnwi_encoder = model.nnwi.encoder if model.nnwi is not None else None
+    encoder_parameters = (
+        [parameter for parameter in nnwi_encoder.parameters() if parameter.requires_grad]
+        if nnwi_encoder is not None else []
+    )
+    encoder_parameter_ids = {id(parameter) for parameter in encoder_parameters}
+    other_parameters = [
+        parameter for parameter in model.parameters()
+        if parameter.requires_grad and id(parameter) not in encoder_parameter_ids
+    ]
+
+    parameter_groups = []
+    if encoder_parameters:
+        parameter_groups.append({
+            "name": "nnwi_encoder",
+            "params": encoder_parameters,
+            "weight_decay": 0.0,
+        })
+    if other_parameters:
+        parameter_groups.append({
+            "name": "other",
+            "params": other_parameters,
+            "weight_decay": weight_decay,
+        })
+    if not parameter_groups:
+        raise ValueError("The model has no trainable parameters")
+    return torch.optim.AdamW(parameter_groups, lr=learning_rate)
+
+
 def train_stages(model, loaders, cfg, device):
     history, global_epoch = [], 0
     for stage_index, stage in enumerate(cfg["stages"]):
         name = stage.get("name", f"stage_{stage_index + 1}")
         weights = stage["weights"]
-        optimizer = torch.optim.AdamW(
-            model.parameters(), lr=float(stage["learning_rate"]),
-            weight_decay=float(stage.get("weight_decay", 0.0)),
-        )
+        optimizer = create_stage_optimizer(model, stage)
         scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
             optimizer, mode="min", factor=0.5, patience=max(1, int(stage.get("lr_patience", 5)))
         )
@@ -505,8 +540,18 @@ def sedimentation_projection_tensors(model, arrays, ids, cfg):
     return batch, x, z_nw, target, prediction, prediction_z
 
 
+def implied_terminal_velocity(flux, spectrum, minimum_fraction=1.0e-6):
+    """Diagnose fall speed while masking bins with negligible mass spectrum."""
+    if minimum_fraction < 0.0:
+        raise ValueError("minimum_fraction must be nonnegative")
+    peak = spectrum.amax(dim=-1, keepdim=True)
+    threshold = peak * minimum_fraction
+    valid = (spectrum > threshold) & (spectrum > 0.0)
+    return torch.where(valid, flux / spectrum, torch.full_like(flux, torch.nan))
+
+
 def plot_sedimentation_projection(model, arrays, metadata, ids, cfg, output_dir, dpi):
-    """Plot NNWI reconstructions and sedimentation projections together."""
+    """Plot mass spectra, physical mass fluxes, and implied terminal velocities."""
     _, x, z_nw, target, prediction, _ = sedimentation_projection_tensors(
         model, arrays, ids, cfg
     )
@@ -514,30 +559,60 @@ def plot_sedimentation_projection(model, arrays, metadata, ids, cfg, output_dir,
     radius = metadata["rbin_median"]
     dlnr = torch.as_tensor(metadata["dlnr"], dtype=x.dtype)
     scale = metadata["normalization"]["M_scale"]
+    velocity_scale = metadata["normalization"]["v_scale"]
+    data_spectrum = x.detach() * scale / dlnr
+    reconstructed_spectrum = reconstruction * scale / dlnr
+    target_flux = target.detach() * scale * velocity_scale / dlnr
+    predicted_flux = prediction.detach() * scale * velocity_scale / dlnr
+    minimum_fraction = float(
+        cfg["diagnostics"].get("velocity_psd_fraction_threshold", 1.0e-6)
+    )
+    target_velocity = implied_terminal_velocity(
+        target_flux, data_spectrum, minimum_fraction
+    )
+    # Deliberately divide modeled flux by the modeled reconstruction. Using the
+    # data spectrum here would hide whether the learned flux/reconstruction pair
+    # implies a physically feasible terminal velocity.
+    predicted_velocity = implied_terminal_velocity(
+        predicted_flux, reconstructed_spectrum, minimum_fraction
+    )
     fig, axes = plt.subplots(
-        2, len(ids), figsize=(4 * len(ids), 7), squeeze=False, sharex="col"
+        3, len(ids), figsize=(4 * len(ids), 10), squeeze=False, sharex="col"
     )
     for column, sample_id in enumerate(ids):
         axes[0, column].step(
-            radius, (x[column, 0] * scale / dlnr).detach(), where="mid", label="target"
+            radius, data_spectrum[column, 0], where="mid", label="target"
         )
         axes[0, column].step(
-            radius, (reconstruction[column, 0] * scale / dlnr),
+            radius, reconstructed_spectrum[column, 0],
             where="mid", linestyle="--", label="reconstruction",
         )
         axes[0, column].set(title=f"sample {sample_id}", xscale="log")
-        axes[1, column].step(radius, target[column, 0].detach(), where="mid", label="target")
         axes[1, column].step(
-            radius, prediction[column, 0].detach(), where="mid",
-            linestyle="--", label="projected",
+            radius, target_flux[column, 0], where="mid", label="target flux"
         )
-        axes[1, column].set(xscale="log", xlabel="r (m)")
+        axes[1, column].step(
+            radius, predicted_flux[column, 0], where="mid",
+            linestyle="--", label="projected flux",
+        )
+        axes[2, column].step(
+            radius, target_velocity[column, 0], where="mid", label="target $v_t$"
+        )
+        axes[2, column].step(
+            radius, predicted_velocity[column, 0], where="mid",
+            linestyle="--", label="implied projected $v_t$",
+        )
+        axes[2, column].axhline(0.0, color="0.5", linewidth=.7)
+        axes[2, column].set(xscale="log", xlabel="r (m)")
         for ax in axes[:, column]:
             ax.grid(alpha=.25)
     axes[0, 0].set_ylabel(r"dm/dlnr (kg m$^{-3}$)")
-    axes[1, 0].set_ylabel("scaled bin operator")
-    axes[0, 0].legend(); axes[1, 0].legend()
-    fig.suptitle("Sedimentation projection in NNWI space")
+    axes[1, 0].set_ylabel(r"$v_t$ mass flux (kg m$^{-2}$ s$^{-1}$ per ln r)")
+    axes[2, 0].set_ylabel(r"implied $v_t$ (m s$^{-1}$)")
+    axes[0, 0].legend()
+    axes[1, 0].legend()
+    axes[2, 0].legend()
+    fig.suptitle("Sedimentation mass-flux projection and implied terminal velocity")
     fig.tight_layout()
     fig.savefig(output_dir / "test_sedimentation_projection.png", dpi=dpi)
     plt.close(fig)

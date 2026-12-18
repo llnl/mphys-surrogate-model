@@ -20,6 +20,7 @@ data:
 model:
   nnwi:
     latent_dim: 3
+    encoder_init: diverse
     decoder_type: nwi_deep
     hidden_size: 128
     num_blocks: 3
@@ -33,25 +34,31 @@ loss:
   tol: 1.0e-8
 
 stages:
-#  - name: reconstruction
-#    epochs: 0
-#    learning_rate: 1.0e-3
-#    weight_decay: 5.0e-4
-#    patience: 15
-#    weights:
-#      nnwi_recon: 1.0
-  - name: sedimentation
-    epochs: 50
-    learning_rate: 5.0e-4
-    weight_decay: 2.0e-4
-    patience: 20
+  - name: reconstruction
+    epochs: 30
+    learning_rate: 1.0e-4
+    # Applied to the decoder; the NNWI encoder is always exempt.
+    weight_decay: 1.0e-5
+    patience: 15
+    lr_patience: 5
     weights:
       nnwi_recon: 1.0
-      sed_latent: 1.0e-1
+  - name: sedimentation
+    epochs: 100
+    learning_rate: 1.0e-4
+    # Applied to the decoder and sedimentation operator, not the NNWI encoder.
+    weight_decay: 1.0e-5
+    patience: 15
+    lr_patience: 5
+    weights:
+      nnwi_recon: 1.0
+      sed_latent: 5.0e-1
       sed_bin: 1.0e1
       sed_nonnegative: 1.0e-1
 
 diagnostics:
   n_samples: 5
   max_scatter_samples: 2000
+  # Omit implied-velocity ratios where the corresponding PSD is effectively empty.
+  velocity_psd_fraction_threshold: 1.0e-6
   dpi: 150

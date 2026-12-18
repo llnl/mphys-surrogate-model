@@ -30,6 +30,21 @@ def _cond_target_form(params):
 mse = torch.nn.MSELoss()
 
 
+def _condensation_tendency_loss(prediction, target, params):
+    """Compare bin tendencies with either MSE or outlier-robust Huber loss."""
+    loss_type = params.get("cond_loss", "mse")
+    if loss_type == "mse":
+        return mse(prediction, target)
+    if loss_type == "huber":
+        delta = float(params.get("cond_huber_delta", 1.0e-3))
+        if delta <= 0.0:
+            raise ValueError("cond_huber_delta must be positive")
+        return torch.nn.functional.huber_loss(
+            prediction, target, delta=delta, reduction="mean"
+        )
+    raise ValueError(f"cond_loss must be 'mse' or 'huber', got {loss_type!r}")
+
+
 def _project_condensation_tendency(model, latent, batch, params, device):
     """Project the theoretical latent condensation tendency into mass-bin space."""
     batch_temp = batch["temp"].reshape(-1, 1, 1)
@@ -89,7 +104,7 @@ def compute_condensation_erf_term(model, batch, latent, params, device):
             torch.log(rbin_median[..., 1] / rbin_median[..., 0]).reshape(-1)[0]
         )
         batch_dgdt = eulerian_from_lagrangian(batch_dgdt, uniform_dlnr)
-    return mse(dgdt_proj, batch_dgdt)
+    return _condensation_tendency_loss(dgdt_proj, batch_dgdt, params)
 
 
 def compute_condensation_loss_erf(model, batch, params, device):
@@ -162,7 +177,7 @@ def compute_condensation_theory_term(
         scheme=params.get("cond_theory_scheme", "central"),
     )
     dgdt_theory = dgdt_theory_physical * dlnr / params["M_scale"]
-    return mse(dgdt_proj, dgdt_theory)
+    return _condensation_tendency_loss(dgdt_proj, dgdt_theory, params)
 
 
 def compute_condensation_loss_theory(model, batch, params, device):

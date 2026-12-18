@@ -31,23 +31,38 @@ loss:
   condensation_target: theory
   condensation_form: eulerian
   condensation_scheme: central
+  # Robustify the sharply localized tendency error against rare extreme bins.
+  condensation_loss: huber
+  condensation_huber_delta: 1.0e-3
 
 stages:
   - name: reconstruction
-    epochs: 10
+    epochs: 30
     learning_rate: 5e-4
-    weight_decay: 1.0e-4
+    weight_decay: 1.0e-5
     patience: 10
     weights:
       nnwi_recon: 1.0
-  - name: condensation
-    epochs: 100
-    learning_rate: 1.0e-4
+
+  - name: condensation_warmup
+    epochs: 15
+    learning_rate: 2.0e-5
     weight_decay: 1.0e-5
-    patience: 20
+    patience: 10
+    lr_patience: 4
     weights:
       nnwi_recon: 1.0
-      cond_bin: 1.0e6
+      cond_bin: 5.0e4
+
+  - name: condensation
+    epochs: 25
+    learning_rate: 5.0e-6
+    weight_decay: 1.0e-5
+    patience: 8
+    lr_patience: 3
+    weights:
+      nnwi_recon: 1.0
+      cond_bin: 5.0e5
 
 diagnostics:
   n_samples: 5

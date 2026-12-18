@@ -6,6 +6,7 @@ import torch
 from src.models import FFNNDecoder
 from src.nwi import DeepDecoder
 from src.unified_process_model import UnifiedProcessModel, compute_unified_loss
+from training_scripts.all_processes.train_unified import implied_terminal_velocity
 
 
 def config(n_bins=8):
@@ -109,4 +110,12 @@ def test_nnwi_only_model_does_not_require_ffnn():
     assert set(weighted) == {"total", *weights}
     assert torch.isfinite(loss)
     loss.backward()
+
+
+def test_implied_terminal_velocity_uses_corresponding_spectrum_and_masks_empty_bins():
+    flux = torch.tensor([[[2.0, 3.0, 4.0]]])
+    spectrum = torch.tensor([[[1.0, 0.5, 1.0e-9]]])
+    velocity = implied_terminal_velocity(flux, spectrum, minimum_fraction=1.0e-6)
+    torch.testing.assert_close(velocity[..., :2], torch.tensor([[[2.0, 6.0]]]))
+    assert torch.isnan(velocity[..., 2]).all()
 

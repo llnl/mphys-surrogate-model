@@ -158,6 +158,10 @@ def compute_unified_loss(model, batch, params, device, weights):
             "tol": tol,
             "cond_target": params["loss"].get("condensation_form", "eulerian"),
             "cond_theory_scheme": params["loss"].get("condensation_scheme", "central"),
+            "cond_loss": params["loss"].get("condensation_loss", "mse"),
+            "cond_huber_delta": params["loss"].get(
+                "condensation_huber_delta", 1.0e-3
+            ),
         }
         if cond_type == "theory":
             raw["cond_bin"] = compute_condensation_theory_term(
