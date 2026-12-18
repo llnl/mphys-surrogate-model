@@ -326,8 +326,9 @@ def compute_nwi_prefactor(encoder):
         prefactor: [n_latent+1, n_bins] array
     """
 
-    # Get weight function matrix
-    f = encoder.wf_mat().detach()  # [n_bins, n_latent+1]
+    # Keep this graph connected to the encoder: condensation supervision must
+    # train both the values and log-radius derivatives of the weight functions.
+    f = encoder.wf_mat()  # [n_bins, n_latent+1]
     n_bins = f.shape[0]
     n_latent_total = f.shape[1]
     n_latent = n_latent_total - 1  # Exclude mass dimension
@@ -346,18 +347,17 @@ def compute_nwi_prefactor(encoder):
     for j in range(n_latent):
         # Get the log-space bin coordinates for this weight function
         wf = encoder.wfs[j]
-        log_bin_mass = wf.log_bin_mass.detach()  # [n_bins, 1]
-
-        # Compute Jacobian of this weight function w.r.t. its input
-        # This gives us df_j/dx for each bin
-        jacobian = torch.autograd.functional.jacobian(
-            lambda x: wf.stack(x),
-            log_bin_mass
+        log_bin_mass = wf.log_bin_mass
+        # A JVP with an all-ones tangent evaluates the pointwise derivative of
+        # this shared scalar network at every bin. Unlike the previous detached
+        # Jacobian construction, torch.func.jvp remains differentiable with
+        # respect to the network parameters, including through this derivative.
+        _, dlogw_dx = torch.func.jvp(
+            lambda coordinates: wf.profile(coordinates) + wf.stack(coordinates),
+            (log_bin_mass,),
+            (torch.ones_like(log_bin_mass),),
         )
-
-        # Extract diagonal (derivative at each bin)
-        for i in range(n_bins):
-            df_dlnr[i, j] = jacobian[i, 0, i, 0] * dx_dlnr * f[i, j]
+        df_dlnr[:, j] = dlogw_dx[:, 0] * dx_dlnr * f[:, j]
 
     # For the mass dimension (last column), the weight function is constant 1
     # So df/d(lnr) = 0, and prefactor = 0 + 3*1 = 3
